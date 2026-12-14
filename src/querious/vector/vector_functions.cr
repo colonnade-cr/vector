@@ -1,0 +1,110 @@
+require "querious-engine"
+require "./distance"
+
+module Querious
+  module Vector
+    # Registers all vectorized SQL embedding & similarity functions on `session`:
+    # - `cosine_distance(vec_a, vec_b)` -> `Float64`
+    # - `l2_distance(vec_a, vec_b)` -> `Float64`
+    # - `dot_product(vec_a, vec_b)` -> `Float64`
+    # - `l1_distance(vec_a, vec_b)` -> `Float64`
+    # - `vector_norm(vec)` -> `Float64`
+    # - `vector_dims(vec)` -> `Int64`
+    #
+    # Every function accepts `Columnar::ListArray` (`Float32` / `Float64` / `Int32` / `Int64`),
+    # JSON/bracket string-encoded vectors in `Columnar::Utf8ViewArray`, and broadcast
+    # `Columnar::ConstantArray` literals.
+    def self.register_all(session : Session) : Nil
+      register_binary_metric(session, "cosine_distance") do |a, b|
+        Vector.cosine_distance(a, b)
+      end
+
+      register_binary_metric(session, "l2_distance") do |a, b|
+        Vector.l2_distance(a, b)
+      end
+
+      register_binary_metric(session, "dot_product") do |a, b|
+        Vector.dot_product(a, b)
+      end
+
+      register_binary_metric(session, "l1_distance") do |a, b|
+        Vector.l1_distance(a, b)
+      end
+
+      session.register_udf("vector_norm", Columnar::DataType.float64) do |args, pool|
+        raise ArgumentError.new("vector_norm expects 1 argument, got #{args.size}") unless args.size == 1
+        reader = VectorColumnReader.new(args[0])
+        len = reader.length
+        builder = Columnar::PrimitiveArrayBuilder(Float64).new(len, pool: pool)
+        begin
+          len.times do |i|
+            if vec = reader.at?(i)
+              builder.append(Vector.norm(vec))
+            else
+              builder.append_null
+            end
+          end
+          builder.finish
+        rescue ex
+          builder.release
+          raise ex
+        end
+      end
+
+      session.register_udf("vector_dims", Columnar::DataType.int64) do |args, pool|
+        raise ArgumentError.new("vector_dims expects 1 argument, got #{args.size}") unless args.size == 1
+        reader = VectorColumnReader.new(args[0])
+        len = reader.length
+        builder = Columnar::PrimitiveArrayBuilder(Int64).new(len, pool: pool)
+        begin
+          len.times do |i|
+            if dims = reader.dims_at?(i)
+              builder.append(dims)
+            else
+              builder.append_null
+            end
+          end
+          builder.finish
+        rescue ex
+          builder.release
+          raise ex
+        end
+      end
+    end
+
+    private def self.register_binary_metric(
+      session : Session,
+      name : String,
+      &op : VectorSlice, VectorSlice -> Float64
+    ) : Nil
+      session.register_udf(name, Columnar::DataType.float64) do |args, pool|
+        raise ArgumentError.new("#{name} expects 2 arguments, got #{args.size}") unless args.size == 2
+        left_arr = args[0]
+        right_arr = args[1]
+        len = left_arr.length
+        unless right_arr.length == len
+          raise ArgumentError.new("#{name} argument lengths differ: #{len} vs #{right_arr.length}")
+        end
+
+        left = VectorColumnReader.new(left_arr)
+        right = VectorColumnReader.new(right_arr)
+        builder = Columnar::PrimitiveArrayBuilder(Float64).new(len, pool: pool)
+        begin
+          len.times do |i|
+            va = left.at?(i)
+            vb = right.at?(i)
+            if va.nil? || vb.nil?
+              builder.append_null
+            else
+              builder.append(op.call(va, vb))
+            end
+          end
+          builder.finish
+        rescue ex
+          builder.release
+          raise ex
+        end
+      end
+    end
+  end
+end

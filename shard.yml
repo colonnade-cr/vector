@@ -1,0 +1,18 @@
+name: querious-vector
+version: 0.1.0
+
+authors:
+  - Stephen Belanger
+
+description: |
+  Vector similarity kernels (Cosine, L2, DotProduct, L1), pure-Crystal multi-layer
+  HNSW approximate nearest-neighbor index, VectorSearchTable provider, and vectorized
+  SQL UDFs for Querious.
+
+crystal: '>= 1.22.0'
+license: MIT
+
+dependencies:
+  querious-engine:
+    github: querious-cr/engine
+    branch: main

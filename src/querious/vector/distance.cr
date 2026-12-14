@@ -1,0 +1,1020 @@
+require "querious-engine"
+
+module Querious
+  module Vector
+    # Distance / similarity metric used by vector kernels and `HnswIndex`.
+    enum Metric : UInt8
+      Cosine
+      L2
+      DotProduct
+      L1
+    end
+
+    # Zero-copy view over a contiguous float vector (either `Float32` or `Float64`).
+    alias VectorSlice = Slice(Float32) | Slice(Float64)
+
+    # ------------------------------------------------------------------
+    # Fast 4x-unrolled SIMD-friendly float similarity kernels
+    # ------------------------------------------------------------------
+
+    # Computes the inner (dot) product of two equal-length `Float32` slices.
+    def self.dot_product(a : Slice(Float32), b : Slice(Float32)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        s0 += pa[i].to_f64 * pb[i].to_f64
+        s1 += pa[i + 1].to_f64 * pb[i + 1].to_f64
+        s2 += pa[i + 2].to_f64 * pb[i + 2].to_f64
+        s3 += pa[i + 3].to_f64 * pb[i + 3].to_f64
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        sum += pa[i].to_f64 * pb[i].to_f64
+        i += 1
+      end
+      sum
+    end
+
+    # Computes the inner (dot) product of two equal-length `Float64` slices.
+    def self.dot_product(a : Slice(Float64), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        s0 += pa[i] * pb[i]
+        s1 += pa[i + 1] * pb[i + 1]
+        s2 += pa[i + 2] * pb[i + 2]
+        s3 += pa[i + 3] * pb[i + 3]
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        sum += pa[i] * pb[i]
+        i += 1
+      end
+      sum
+    end
+
+    # Computes the inner (dot) product of mixed `Float32` / `Float64` slices.
+    def self.dot_product(a : Slice(Float32), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        s0 += pa[i].to_f64 * pb[i]
+        s1 += pa[i + 1].to_f64 * pb[i + 1]
+        s2 += pa[i + 2].to_f64 * pb[i + 2]
+        s3 += pa[i + 3].to_f64 * pb[i + 3]
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        sum += pa[i].to_f64 * pb[i]
+        i += 1
+      end
+      sum
+    end
+
+    def self.dot_product(a : Slice(Float64), b : Slice(Float32)) : Float64
+      dot_product(b, a)
+    end
+
+    @[AlwaysInline]
+    private def self.as_slice(a : Array(Float32)) : Slice(Float32)
+      Slice.new(a.to_unsafe, a.size)
+    end
+
+    @[AlwaysInline]
+    private def self.as_slice(a : Array(Float64)) : Slice(Float64)
+      Slice.new(a.to_unsafe, a.size)
+    end
+
+    def self.dot_product(a : Array(Float32), b : Array(Float32)) : Float64
+      dot_product(as_slice(a), as_slice(b))
+    end
+
+    def self.dot_product(a : Array(Float64), b : Array(Float64)) : Float64
+      dot_product(as_slice(a), as_slice(b))
+    end
+
+    # Computes squared Euclidean distance `sum((a[i] - b[i])^2)` over `Float32` slices.
+    def self.l2_squared(a : Slice(Float32), b : Slice(Float32)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        d0 = pa[i].to_f64 - pb[i].to_f64
+        d1 = pa[i + 1].to_f64 - pb[i + 1].to_f64
+        d2 = pa[i + 2].to_f64 - pb[i + 2].to_f64
+        d3 = pa[i + 3].to_f64 - pb[i + 3].to_f64
+        s0 += d0 * d0
+        s1 += d1 * d1
+        s2 += d2 * d2
+        s3 += d3 * d3
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        d = pa[i].to_f64 - pb[i].to_f64
+        sum += d * d
+        i += 1
+      end
+      sum
+    end
+
+    # Computes squared Euclidean distance `sum((a[i] - b[i])^2)` over `Float64` slices.
+    def self.l2_squared(a : Slice(Float64), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        d0 = pa[i] - pb[i]
+        d1 = pa[i + 1] - pb[i + 1]
+        d2 = pa[i + 2] - pb[i + 2]
+        d3 = pa[i + 3] - pb[i + 3]
+        s0 += d0 * d0
+        s1 += d1 * d1
+        s2 += d2 * d2
+        s3 += d3 * d3
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        d = pa[i] - pb[i]
+        sum += d * d
+        i += 1
+      end
+      sum
+    end
+
+    # Computes squared Euclidean distance over mixed `Float32` / `Float64` slices.
+    def self.l2_squared(a : Slice(Float32), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        d0 = pa[i].to_f64 - pb[i]
+        d1 = pa[i + 1].to_f64 - pb[i + 1]
+        d2 = pa[i + 2].to_f64 - pb[i + 2]
+        d3 = pa[i + 3].to_f64 - pb[i + 3]
+        s0 += d0 * d0
+        s1 += d1 * d1
+        s2 += d2 * d2
+        s3 += d3 * d3
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        d = pa[i].to_f64 - pb[i]
+        sum += d * d
+        i += 1
+      end
+      sum
+    end
+
+    def self.l2_squared(a : Slice(Float64), b : Slice(Float32)) : Float64
+      l2_squared(b, a)
+    end
+
+    def self.l2_squared(a : Array(Float32), b : Array(Float32)) : Float64
+      l2_squared(as_slice(a), as_slice(b))
+    end
+
+    def self.l2_squared(a : Array(Float64), b : Array(Float64)) : Float64
+      l2_squared(as_slice(a), as_slice(b))
+    end
+
+    # Computes Euclidean (L2) distance `sqrt(l2_squared(a, b))`.
+    def self.l2_distance(a : Slice(Float32), b : Slice(Float32)) : Float64
+      Math.sqrt(l2_squared(a, b))
+    end
+
+    def self.l2_distance(a : Slice(Float64), b : Slice(Float64)) : Float64
+      Math.sqrt(l2_squared(a, b))
+    end
+
+    def self.l2_distance(a : Slice(Float32), b : Slice(Float64)) : Float64
+      Math.sqrt(l2_squared(a, b))
+    end
+
+    def self.l2_distance(a : Slice(Float64), b : Slice(Float32)) : Float64
+      Math.sqrt(l2_squared(a, b))
+    end
+
+    def self.l2_distance(a : Array(Float32), b : Array(Float32)) : Float64
+      Math.sqrt(l2_squared(as_slice(a), as_slice(b)))
+    end
+
+    def self.l2_distance(a : Array(Float64), b : Array(Float64)) : Float64
+      Math.sqrt(l2_squared(as_slice(a), as_slice(b)))
+    end
+
+    # Computes Manhattan (L1) distance `sum(|a[i] - b[i]|)` over `Float32` slices.
+    def self.l1_distance(a : Slice(Float32), b : Slice(Float32)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        s0 += (pa[i].to_f64 - pb[i].to_f64).abs
+        s1 += (pa[i + 1].to_f64 - pb[i + 1].to_f64).abs
+        s2 += (pa[i + 2].to_f64 - pb[i + 2].to_f64).abs
+        s3 += (pa[i + 3].to_f64 - pb[i + 3].to_f64).abs
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        sum += (pa[i].to_f64 - pb[i].to_f64).abs
+        i += 1
+      end
+      sum
+    end
+
+    # Computes Manhattan (L1) distance `sum(|a[i] - b[i]|)` over `Float64` slices.
+    def self.l1_distance(a : Slice(Float64), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        s0 += (pa[i] - pb[i]).abs
+        s1 += (pa[i + 1] - pb[i + 1]).abs
+        s2 += (pa[i + 2] - pb[i + 2]).abs
+        s3 += (pa[i + 3] - pb[i + 3]).abs
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        sum += (pa[i] - pb[i]).abs
+        i += 1
+      end
+      sum
+    end
+
+    # Computes Manhattan (L1) distance over mixed `Float32` / `Float64` slices.
+    def self.l1_distance(a : Slice(Float32), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        s0 += (pa[i].to_f64 - pb[i]).abs
+        s1 += (pa[i + 1].to_f64 - pb[i + 1]).abs
+        s2 += (pa[i + 2].to_f64 - pb[i + 2]).abs
+        s3 += (pa[i + 3].to_f64 - pb[i + 3]).abs
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        sum += (pa[i].to_f64 - pb[i]).abs
+        i += 1
+      end
+      sum
+    end
+
+    def self.l1_distance(a : Slice(Float64), b : Slice(Float32)) : Float64
+      l1_distance(b, a)
+    end
+
+    def self.l1_distance(a : Array(Float32), b : Array(Float32)) : Float64
+      l1_distance(as_slice(a), as_slice(b))
+    end
+
+    def self.l1_distance(a : Array(Float64), b : Array(Float64)) : Float64
+      l1_distance(as_slice(a), as_slice(b))
+    end
+
+    # Single-pass 4x-unrolled cosine distance `1.0 - cosine_similarity(a, b)` over `Float32` slices.
+    # Returns `1.0` when either vector is empty or zero-norm.
+    def self.cosine_distance(a : Slice(Float32), b : Slice(Float32)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 1.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+
+      dot0 = 0.0
+      dot1 = 0.0
+      dot2 = 0.0
+      dot3 = 0.0
+      na0 = 0.0
+      na1 = 0.0
+      na2 = 0.0
+      na3 = 0.0
+      nb0 = 0.0
+      nb1 = 0.0
+      nb2 = 0.0
+      nb3 = 0.0
+
+      while i < limit
+        a0 = pa[i].to_f64
+        b0 = pb[i].to_f64
+        a1 = pa[i + 1].to_f64
+        b1 = pb[i + 1].to_f64
+        a2 = pa[i + 2].to_f64
+        b2 = pb[i + 2].to_f64
+        a3 = pa[i + 3].to_f64
+        b3 = pb[i + 3].to_f64
+
+        dot0 += a0 * b0
+        dot1 += a1 * b1
+        dot2 += a2 * b2
+        dot3 += a3 * b3
+
+        na0 += a0 * a0
+        na1 += a1 * a1
+        na2 += a2 * a2
+        na3 += a3 * a3
+
+        nb0 += b0 * b0
+        nb1 += b1 * b1
+        nb2 += b2 * b2
+        nb3 += b3 * b3
+        i += 4
+      end
+
+      dot = (dot0 + dot1) + (dot2 + dot3)
+      na = (na0 + na1) + (na2 + na3)
+      nb = (nb0 + nb1) + (nb2 + nb3)
+
+      while i < n
+        av = pa[i].to_f64
+        bv = pb[i].to_f64
+        dot += av * bv
+        na += av * av
+        nb += bv * bv
+        i += 1
+      end
+
+      finalize_cosine_distance(dot, na, nb)
+    end
+
+    # Single-pass 4x-unrolled cosine distance `1.0 - cosine_similarity(a, b)` over `Float64` slices.
+    def self.cosine_distance(a : Slice(Float64), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 1.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+
+      dot0 = 0.0
+      dot1 = 0.0
+      dot2 = 0.0
+      dot3 = 0.0
+      na0 = 0.0
+      na1 = 0.0
+      na2 = 0.0
+      na3 = 0.0
+      nb0 = 0.0
+      nb1 = 0.0
+      nb2 = 0.0
+      nb3 = 0.0
+
+      while i < limit
+        a0 = pa[i]
+        b0 = pb[i]
+        a1 = pa[i + 1]
+        b1 = pb[i + 1]
+        a2 = pa[i + 2]
+        b2 = pb[i + 2]
+        a3 = pa[i + 3]
+        b3 = pb[i + 3]
+
+        dot0 += a0 * b0
+        dot1 += a1 * b1
+        dot2 += a2 * b2
+        dot3 += a3 * b3
+
+        na0 += a0 * a0
+        na1 += a1 * a1
+        na2 += a2 * a2
+        na3 += a3 * a3
+
+        nb0 += b0 * b0
+        nb1 += b1 * b1
+        nb2 += b2 * b2
+        nb3 += b3 * b3
+        i += 4
+      end
+
+      dot = (dot0 + dot1) + (dot2 + dot3)
+      na = (na0 + na1) + (na2 + na3)
+      nb = (nb0 + nb1) + (nb2 + nb3)
+
+      while i < n
+        av = pa[i]
+        bv = pb[i]
+        dot += av * bv
+        na += av * av
+        nb += bv * bv
+        i += 1
+      end
+
+      finalize_cosine_distance(dot, na, nb)
+    end
+
+    # Single-pass 4x-unrolled cosine distance over mixed `Float32` / `Float64` slices.
+    def self.cosine_distance(a : Slice(Float32), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 1.0 if n == 0
+
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      i = 0
+      limit = n & ~3
+
+      dot0 = 0.0
+      dot1 = 0.0
+      dot2 = 0.0
+      dot3 = 0.0
+      na0 = 0.0
+      na1 = 0.0
+      na2 = 0.0
+      na3 = 0.0
+      nb0 = 0.0
+      nb1 = 0.0
+      nb2 = 0.0
+      nb3 = 0.0
+
+      while i < limit
+        a0 = pa[i].to_f64
+        b0 = pb[i]
+        a1 = pa[i + 1].to_f64
+        b1 = pb[i + 1]
+        a2 = pa[i + 2].to_f64
+        b2 = pb[i + 2]
+        a3 = pa[i + 3].to_f64
+        b3 = pb[i + 3]
+
+        dot0 += a0 * b0
+        dot1 += a1 * b1
+        dot2 += a2 * b2
+        dot3 += a3 * b3
+
+        na0 += a0 * a0
+        na1 += a1 * a1
+        na2 += a2 * a2
+        na3 += a3 * a3
+
+        nb0 += b0 * b0
+        nb1 += b1 * b1
+        nb2 += b2 * b2
+        nb3 += b3 * b3
+        i += 4
+      end
+
+      dot = (dot0 + dot1) + (dot2 + dot3)
+      na = (na0 + na1) + (na2 + na3)
+      nb = (nb0 + nb1) + (nb2 + nb3)
+
+      while i < n
+        av = pa[i].to_f64
+        bv = pb[i]
+        dot += av * bv
+        na += av * av
+        nb += bv * bv
+        i += 1
+      end
+
+      finalize_cosine_distance(dot, na, nb)
+    end
+
+    def self.cosine_distance(a : Slice(Float64), b : Slice(Float32)) : Float64
+      cosine_distance(b, a)
+    end
+
+    def self.cosine_distance(a : Array(Float32), b : Array(Float32)) : Float64
+      cosine_distance(as_slice(a), as_slice(b))
+    end
+
+    def self.cosine_distance(a : Array(Float64), b : Array(Float64)) : Float64
+      cosine_distance(as_slice(a), as_slice(b))
+    end
+
+    # Computes the L2 (Euclidean) norm `sqrt(sum(a[i]^2))` of a `Float32` slice.
+    def self.norm(a : Slice(Float32)) : Float64
+      n = a.size
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        v0 = pa[i].to_f64
+        v1 = pa[i + 1].to_f64
+        v2 = pa[i + 2].to_f64
+        v3 = pa[i + 3].to_f64
+        s0 += v0 * v0
+        s1 += v1 * v1
+        s2 += v2 * v2
+        s3 += v3 * v3
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        v = pa[i].to_f64
+        sum += v * v
+        i += 1
+      end
+      Math.sqrt(sum)
+    end
+
+    # Computes the L2 (Euclidean) norm `sqrt(sum(a[i]^2))` of a `Float64` slice.
+    def self.norm(a : Slice(Float64)) : Float64
+      n = a.size
+      return 0.0 if n == 0
+
+      pa = a.to_unsafe
+      i = 0
+      limit = n & ~3
+      s0 = 0.0
+      s1 = 0.0
+      s2 = 0.0
+      s3 = 0.0
+
+      while i < limit
+        v0 = pa[i]
+        v1 = pa[i + 1]
+        v2 = pa[i + 2]
+        v3 = pa[i + 3]
+        s0 += v0 * v0
+        s1 += v1 * v1
+        s2 += v2 * v2
+        s3 += v3 * v3
+        i += 4
+      end
+
+      sum = (s0 + s1) + (s2 + s3)
+      while i < n
+        v = pa[i]
+        sum += v * v
+        i += 1
+      end
+      Math.sqrt(sum)
+    end
+
+    def self.norm(a : Array(Float32)) : Float64
+      norm(as_slice(a))
+    end
+
+    def self.norm(a : Array(Float64)) : Float64
+      norm(as_slice(a))
+    end
+
+    # Returns a unit-length `Array(Float32)` copy of `a` (or all zeros if `norm(a) == 0`).
+    def self.normalize(a : Slice(Float32)) : Array(Float32)
+      n = norm(a)
+      return Array(Float32).new(a.size, 0.0_f32) if n == 0.0
+      inv = 1.0 / n
+      Array(Float32).new(a.size) { |i| (a.to_unsafe[i].to_f64 * inv).to_f32 }
+    end
+
+    def self.normalize(a : Slice(Float64)) : Array(Float32)
+      n = norm(a)
+      return Array(Float32).new(a.size, 0.0_f32) if n == 0.0
+      inv = 1.0 / n
+      Array(Float32).new(a.size) { |i| (a.to_unsafe[i] * inv).to_f32 }
+    end
+
+    def self.normalize(a : Array(Float32)) : Array(Float32)
+      normalize(as_slice(a))
+    end
+
+    def self.normalize(a : Array(Float64)) : Array(Float32)
+      normalize(as_slice(a))
+    end
+
+    # Dispatches a "smaller is closer" distance metric between two vectors.
+    # For `Metric::DotProduct`, returns `-dot_product(a, b)` so nearest neighbors
+    # sort ascending by distance.
+    def self.distance(metric : Metric, a : Slice(Float32), b : Slice(Float32)) : Float64
+      case metric
+      when Metric::Cosine     then cosine_distance(a, b)
+      when Metric::L2         then l2_distance(a, b)
+      when Metric::DotProduct then -dot_product(a, b)
+      when Metric::L1         then l1_distance(a, b)
+      else                         raise ArgumentError.new("Unsupported metric: #{metric}")
+      end
+    end
+
+    def self.distance(metric : Metric, a : Slice(Float64), b : Slice(Float64)) : Float64
+      case metric
+      when Metric::Cosine     then cosine_distance(a, b)
+      when Metric::L2         then l2_distance(a, b)
+      when Metric::DotProduct then -dot_product(a, b)
+      when Metric::L1         then l1_distance(a, b)
+      else                         raise ArgumentError.new("Unsupported metric: #{metric}")
+      end
+    end
+
+    def self.distance(metric : Metric, a : Array(Float32), b : Array(Float32)) : Float64
+      distance(metric, as_slice(a), as_slice(b))
+    end
+
+    def self.distance(metric : Metric, a : Array(Float64), b : Array(Float64)) : Float64
+      distance(metric, as_slice(a), as_slice(b))
+    end
+
+    @[AlwaysInline]
+    private def self.check_same_dims(len_a : Int32, len_b : Int32) : Int32
+      unless len_a == len_b
+        raise ArgumentError.new("Vector dimension mismatch: #{len_a} vs #{len_b}")
+      end
+      len_a
+    end
+
+    @[AlwaysInline]
+    private def self.finalize_cosine_distance(dot : Float64, na : Float64, nb : Float64) : Float64
+      denom = Math.sqrt(na * nb)
+      return 1.0 if denom == 0.0
+      sim = (dot / denom).clamp(-1.0, 1.0)
+      1.0 - sim
+    end
+
+    # ------------------------------------------------------------------
+    # Vector parsing & columnar array extraction helpers
+    # ------------------------------------------------------------------
+
+    # Parses a JSON/bracket-encoded float vector string (e.g. `"[0.1, 0.2, 0.3]"`)
+    # into an `Array(Float64)`.
+    def self.parse_vector_f64(bytes : Bytes) : Array(Float64)
+      ptr = bytes.to_unsafe
+      len = bytes.size
+
+      left = 0
+      while left < len && ascii_space?(ptr[left])
+        left += 1
+      end
+      right = len - 1
+      while right >= left && ascii_space?(ptr[right])
+        right -= 1
+      end
+
+      unless left < right && ptr[left] == '['.ord.to_u8 && ptr[right] == ']'.ord.to_u8
+        raise ArgumentError.new("Invalid vector literal #{String.new(bytes).inspect}: expected '[...]'")
+      end
+
+      pos = left + 1
+      end_pos = right
+      while pos < end_pos && ascii_space?(ptr[pos])
+        pos += 1
+      end
+      return [] of Float64 if pos >= end_pos
+
+      result = [] of Float64
+      while pos < end_pos
+        while pos < end_pos && ascii_space?(ptr[pos])
+          pos += 1
+        end
+        tok_start = pos
+        while pos < end_pos && ptr[pos] != ','.ord.to_u8
+          pos += 1
+        end
+        tok_end = pos
+        while tok_end > tok_start && ascii_space?(ptr[tok_end - 1])
+          tok_end -= 1
+        end
+
+        if tok_end == tok_start
+          raise ArgumentError.new("Invalid empty element in vector literal #{String.new(bytes).inspect}")
+        end
+
+        token = String.new(Bytes.new(ptr + tok_start, tok_end - tok_start))
+        val = token.to_f64?
+        if val.nil?
+          raise ArgumentError.new("Invalid float #{token.inspect} in vector literal")
+        end
+        result << val
+
+        if pos < end_pos && ptr[pos] == ','.ord.to_u8
+          pos += 1
+          # Reject trailing comma like "[1.0, ]"
+          look = pos
+          while look < end_pos && ascii_space?(ptr[look])
+            look += 1
+          end
+          if look >= end_pos
+            raise ArgumentError.new("Trailing comma in vector literal #{String.new(bytes).inspect}")
+          end
+        end
+      end
+
+      result
+    end
+
+    def self.parse_vector_f64(str : String) : Array(Float64)
+      parse_vector_f64(str.to_slice)
+    end
+
+    # Parses a JSON/bracket-encoded float vector string into an `Array(Float32)`.
+    def self.parse_vector_f32(bytes : Bytes) : Array(Float32)
+      parsed = parse_vector_f64(bytes)
+      Array(Float32).new(parsed.size) { |i| parsed[i].to_f32 }
+    end
+
+    def self.parse_vector_f32(str : String) : Array(Float32)
+      parse_vector_f32(str.to_slice)
+    end
+
+    @[AlwaysInline]
+    private def self.ascii_space?(b : UInt8) : Bool
+      b == 0x20_u8 || b == 0x09_u8 || b == 0x0A_u8 || b == 0x0D_u8
+    end
+
+    # Stateful per-column vector extractor supporting:
+    # - `Columnar::ListArray` of `Float32Array` or `Float64Array` (zero-copy!)
+    # - `Columnar::ListArray` of `Int32Array` or `Int64Array`
+    # - `Columnar::Utf8ViewArray` containing JSON/bracket vectors (`"[0.1, 0.2]"`)
+    #   with single-entry byte cache so broadcast query literals are parsed once per batch
+    # - `Columnar::ConstantArray` wrapping any of the above (parsed/extracted once!)
+    class VectorColumnReader
+      getter length : Int32
+
+      @source : Columnar::ColumnArray
+      @is_constant : Bool
+      @const_resolved : Bool = false
+      @const_value : VectorSlice? = nil
+      @const_backing : Array(Float64)? = nil
+
+      @cached_bytes : Bytes? = nil
+      @cached_parsed : Array(Float64)? = nil
+      @scratch : Array(Float64)? = nil
+
+      def initialize(array : Columnar::ColumnArray)
+        @length = array.length
+        if array.is_a?(Columnar::ConstantArray)
+          @is_constant = true
+          @source = array.value
+        else
+          @is_constant = false
+          @source = array
+        end
+      end
+
+      # Returns a `VectorSlice` (`Slice(Float32) | Slice(Float64)`) for `row`,
+      # or `nil` if `row` is null. The returned slice is valid until the next call
+      # to `#at?` on this reader.
+      def at?(row : Int32) : VectorSlice?
+        if @is_constant
+          unless @const_resolved
+            @const_resolved = true
+            val = extract_row(@source, 0)
+            @const_value = val
+          end
+          return @const_value
+        end
+
+        extract_row(@source, row)
+      end
+
+      # Returns the dimensionality of row `row`, or `nil` if null.
+      # Fast O(1) path for `ListArray` without touching element values.
+      def dims_at?(row : Int32) : Int64?
+        actual_row = @is_constant ? 0 : row
+        src = @source
+        return nil if src.null?(actual_row)
+
+        if src.is_a?(Columnar::ListArray)
+          s, e = src.value_range(actual_row)
+          return (e - s).to_i64
+        end
+
+        if vec = at?(row)
+          vec.size.to_i64
+        else
+          nil
+        end
+      end
+
+      private def extract_row(src : Columnar::ColumnArray, row : Int32) : VectorSlice?
+        return nil if src.null?(row)
+
+        case src
+        when Columnar::ListArray
+          s, e = src.value_range(row)
+          count = e - s
+          vals = src.values
+          case vals
+          when Columnar::Float32Array
+            if v = vals.validity
+              (s...e).each do |idx|
+                return nil if v.null?(idx)
+              end
+            end
+            Slice.new(vals.values_ptr + s, count)
+          when Columnar::Float64Array
+            if v = vals.validity
+              (s...e).each do |idx|
+                return nil if v.null?(idx)
+              end
+            end
+            Slice.new(vals.values_ptr + s, count)
+          when Columnar::Int64Array
+            extract_int_list(vals, s, e)
+          when Columnar::Int32Array
+            extract_int_list(vals, s, e)
+          else
+            raise TypeError.new("Unsupported ListArray element type for vector: #{vals.data_type}")
+          end
+        when Columnar::Utf8ViewArray
+          bytes = src.raw_bytes(row)
+          if (cb = @cached_bytes) && (cp = @cached_parsed) && cb == bytes
+            return Slice.new(cp.to_unsafe, cp.size)
+          end
+          parsed = Vector.parse_vector_f64(bytes)
+          @cached_bytes = bytes
+          @cached_parsed = parsed
+          Slice.new(parsed.to_unsafe, parsed.size)
+        else
+          raise TypeError.new("Unsupported vector column type: #{src.data_type} (#{src.class})")
+        end
+      end
+
+      private def extract_int_list(
+        vals : Columnar::PrimitiveArray(T),
+        s : Int32,
+        e : Int32,
+      ) : Slice(Float64)? forall T
+        if v = vals.validity
+          (s...e).each do |idx|
+            return nil if v.null?(idx)
+          end
+        end
+        buf = @scratch ||= [] of Float64
+        buf.clear
+        ptr = vals.values_ptr
+        i = s
+        while i < e
+          buf << ptr[i].to_f64
+          i += 1
+        end
+        Slice.new(buf.to_unsafe, buf.size)
+      end
+    end
+
+    # Convenience one-shot vector extractor for a single row of any supported column array.
+    # For batch loops, prefer `VectorColumnReader` to benefit from constant/literal caching.
+    def self.extract_vector(array : Columnar::ColumnArray, row : Int32) : VectorSlice?
+      VectorColumnReader.new(array).at?(row)
+    end
+
+    # Builds an off-GC `Columnar::ListArray` of `Float32` embeddings from Crystal arrays.
+    def self.float32_list_array(
+      vectors : Array(Array(Float32)?),
+      pool : Columnar::MemoryPool = Columnar::MemoryPool.default,
+    ) : Columnar::ListArray
+      list_builder = Columnar::ListArrayBuilder.new(vectors.size, pool: pool)
+      val_builder = Columnar::PrimitiveArrayBuilder(Float32).new(vectors.size * 4, pool: pool)
+      begin
+        vectors.each do |vec|
+          if vec.nil?
+            list_builder.append_null
+          else
+            vec.each { |v| val_builder.append(v) }
+            list_builder.append_list(vec.size)
+          end
+        end
+        values = val_builder.finish
+        begin
+          list_builder.finish(values)
+        rescue ex
+          values.release
+          raise ex
+        end
+      rescue ex
+        list_builder.release
+        val_builder.release
+        raise ex
+      end
+    end
+
+    # Builds an off-GC `Columnar::ListArray` of `Float64` embeddings from Crystal arrays.
+    def self.float64_list_array(
+      vectors : Array(Array(Float64)?),
+      pool : Columnar::MemoryPool = Columnar::MemoryPool.default,
+    ) : Columnar::ListArray
+      list_builder = Columnar::ListArrayBuilder.new(vectors.size, pool: pool)
+      val_builder = Columnar::PrimitiveArrayBuilder(Float64).new(vectors.size * 4, pool: pool)
+      begin
+        vectors.each do |vec|
+          if vec.nil?
+            list_builder.append_null
+          else
+            vec.each { |v| val_builder.append(v) }
+            list_builder.append_list(vec.size)
+          end
+        end
+        values = val_builder.finish
+        begin
+          list_builder.finish(values)
+        rescue ex
+          values.release
+          raise ex
+        end
+      rescue ex
+        list_builder.release
+        val_builder.release
+        raise ex
+      end
+    end
+  end
+end
