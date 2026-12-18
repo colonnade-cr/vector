@@ -31,6 +31,44 @@ module Querious
         Vector.l1_distance(a, b)
       end
 
+      register_binary_metric(session, "hamming_distance") do |a, b|
+        Vector.hamming_distance(a, b)
+      end
+
+      register_binary_metric(session, "chebyshev_distance") do |a, b|
+        Vector.chebyshev_distance(a, b)
+      end
+
+      session.register_udf("vector_normalize", Columnar::DataType.list(Columnar::DataType.float32)) do |args, pool|
+        raise ArgumentError.new("vector_normalize expects 1 argument, got #{args.size}") unless args.size == 1
+        reader = VectorColumnReader.new(args[0])
+        len = reader.length
+        list_builder = Columnar::ListArrayBuilder.new(len, pool: pool)
+        val_builder = Columnar::PrimitiveArrayBuilder(Float32).new(len * 4, pool: pool)
+        begin
+          len.times do |i|
+            if vec = reader.at?(i)
+              normed = Vector.normalize(vec)
+              normed.each { |v| val_builder.append(v) }
+              list_builder.append_list(normed.size)
+            else
+              list_builder.append_null
+            end
+          end
+          values = val_builder.finish
+          begin
+            list_builder.finish(values)
+          rescue ex
+            values.release
+            raise ex
+          end
+        rescue ex
+          list_builder.release
+          val_builder.release
+          raise ex
+        end
+      end
+
       session.register_udf("vector_norm", Columnar::DataType.float64) do |args, pool|
         raise ArgumentError.new("vector_norm expects 1 argument, got #{args.size}") unless args.size == 1
         reader = VectorColumnReader.new(args[0])

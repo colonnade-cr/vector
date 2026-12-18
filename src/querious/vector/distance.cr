@@ -2,12 +2,37 @@ require "querious-engine"
 
 module Querious
   module Vector
-    # Distance / similarity metric used by vector kernels and `HnswIndex`.
+    # Distance / similarity metric used by vector kernels and vector indexes.
     enum Metric : UInt8
       Cosine
       L2
       DotProduct
       L1
+      Hamming
+      Chebyshev
+    end
+
+    # Validates that every element of a `Float32` buffer is finite (rejects `NaN` and `Inf`).
+    @[AlwaysInline]
+    def self.validate_finite!(ptr : Pointer(Float32), n : Int32) : Nil
+      i = 0
+      limit = n & ~3
+      while i < limit
+        unless ptr[i].finite? && ptr[i + 1].finite? && ptr[i + 2].finite? && ptr[i + 3].finite?
+          raise ArgumentError.new("Vector contains non-finite value (NaN or Infinity)")
+        end
+        i += 4
+      end
+      while i < n
+        unless ptr[i].finite?
+          raise ArgumentError.new("Vector contains non-finite value (NaN or Infinity)")
+        end
+        i += 1
+      end
+    end
+
+    def self.validate_finite!(vec : Array(Float32) | Slice(Float32)) : Nil
+      validate_finite!(vec.to_unsafe, vec.size)
     end
 
     # Zero-copy view over a contiguous float vector (either `Float32` or `Float64`).
@@ -123,6 +148,72 @@ module Querious
         i += 1
       end
       sum
+    end
+
+    @[AlwaysInline]
+    def self.hamming_distance_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
+      i = 0
+      limit = n & ~7
+      c0 = 0
+      c1 = 0
+      c2 = 0
+      c3 = 0
+      c4 = 0
+      c5 = 0
+      c6 = 0
+      c7 = 0
+
+      while i < limit
+        c0 += 1 if pa[i] != pb[i]
+        c1 += 1 if pa[i + 1] != pb[i + 1]
+        c2 += 1 if pa[i + 2] != pb[i + 2]
+        c3 += 1 if pa[i + 3] != pb[i + 3]
+        c4 += 1 if pa[i + 4] != pb[i + 4]
+        c5 += 1 if pa[i + 5] != pb[i + 5]
+        c6 += 1 if pa[i + 6] != pb[i + 6]
+        c7 += 1 if pa[i + 7] != pb[i + 7]
+        i += 8
+      end
+
+      cnt = ((c0 + c1) + (c2 + c3)) + ((c4 + c5) + (c6 + c7))
+      while i < n
+        cnt += 1 if pa[i] != pb[i]
+        i += 1
+      end
+      cnt.to_f32
+    end
+
+    @[AlwaysInline]
+    def self.chebyshev_distance_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
+      return 0.0_f32 if n == 0
+      i = 0
+      limit = n & ~3
+      m0 = 0.0_f32
+      m1 = 0.0_f32
+      m2 = 0.0_f32
+      m3 = 0.0_f32
+
+      while i < limit
+        d0 = (pa[i] - pb[i]).abs
+        d1 = (pa[i + 1] - pb[i + 1]).abs
+        d2 = (pa[i + 2] - pb[i + 2]).abs
+        d3 = (pa[i + 3] - pb[i + 3]).abs
+        m0 = d0 if d0 > m0
+        m1 = d1 if d1 > m1
+        m2 = d2 if d2 > m2
+        m3 = d3 if d3 > m3
+        i += 4
+      end
+
+      m01 = m0 > m1 ? m0 : m1
+      m23 = m2 > m3 ? m2 : m3
+      best = m01 > m23 ? m01 : m23
+      while i < n
+        d = (pa[i] - pb[i]).abs
+        best = d if d > best
+        i += 1
+      end
+      best
     end
 
     @[AlwaysInline]
@@ -800,6 +891,102 @@ module Querious
       normalize(as_slice(a))
     end
 
+    # Computes Hamming distance (number of differing coordinates) over float slices.
+    def self.hamming_distance(a : Slice(Float32), b : Slice(Float32)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+      hamming_distance_f32_ptr(a.to_unsafe, b.to_unsafe, n).to_f64
+    end
+
+    def self.hamming_distance(a : Slice(Float64), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      cnt = 0
+      i = 0
+      while i < n
+        cnt += 1 if pa[i] != pb[i]
+        i += 1
+      end
+      cnt.to_f64
+    end
+
+    def self.hamming_distance(a : Slice(Float32), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      cnt = 0
+      i = 0
+      while i < n
+        cnt += 1 if pa[i].to_f64 != pb[i]
+        i += 1
+      end
+      cnt.to_f64
+    end
+
+    def self.hamming_distance(a : Slice(Float64), b : Slice(Float32)) : Float64
+      hamming_distance(b, a)
+    end
+
+    def self.hamming_distance(a : Array(Float32), b : Array(Float32)) : Float64
+      hamming_distance(as_slice(a), as_slice(b))
+    end
+
+    def self.hamming_distance(a : Array(Float64), b : Array(Float64)) : Float64
+      hamming_distance(as_slice(a), as_slice(b))
+    end
+
+    # Computes Chebyshev (L-infinity) distance `max_i |a[i] - b[i]|` over float slices.
+    def self.chebyshev_distance(a : Slice(Float32), b : Slice(Float32)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+      chebyshev_distance_f32_ptr(a.to_unsafe, b.to_unsafe, n).to_f64
+    end
+
+    def self.chebyshev_distance(a : Slice(Float64), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      best = 0.0
+      i = 0
+      while i < n
+        d = (pa[i] - pb[i]).abs
+        best = d if d > best
+        i += 1
+      end
+      best
+    end
+
+    def self.chebyshev_distance(a : Slice(Float32), b : Slice(Float64)) : Float64
+      n = check_same_dims(a.size, b.size)
+      return 0.0 if n == 0
+      pa = a.to_unsafe
+      pb = b.to_unsafe
+      best = 0.0
+      i = 0
+      while i < n
+        d = (pa[i].to_f64 - pb[i]).abs
+        best = d if d > best
+        i += 1
+      end
+      best
+    end
+
+    def self.chebyshev_distance(a : Slice(Float64), b : Slice(Float32)) : Float64
+      chebyshev_distance(b, a)
+    end
+
+    def self.chebyshev_distance(a : Array(Float32), b : Array(Float32)) : Float64
+      chebyshev_distance(as_slice(a), as_slice(b))
+    end
+
+    def self.chebyshev_distance(a : Array(Float64), b : Array(Float64)) : Float64
+      chebyshev_distance(as_slice(a), as_slice(b))
+    end
+
     # Dispatches a "smaller is closer" distance metric between two vectors.
     # For `Metric::DotProduct`, returns `-dot_product(a, b)` so nearest neighbors
     # sort ascending by distance.
@@ -809,6 +996,8 @@ module Querious
       when Metric::L2         then l2_distance(a, b)
       when Metric::DotProduct then -dot_product(a, b)
       when Metric::L1         then l1_distance(a, b)
+      when Metric::Hamming    then hamming_distance(a, b)
+      when Metric::Chebyshev  then chebyshev_distance(a, b)
       else                         raise ArgumentError.new("Unsupported metric: #{metric}")
       end
     end
@@ -819,6 +1008,8 @@ module Querious
       when Metric::L2         then l2_distance(a, b)
       when Metric::DotProduct then -dot_product(a, b)
       when Metric::L1         then l1_distance(a, b)
+      when Metric::Hamming    then hamming_distance(a, b)
+      when Metric::Chebyshev  then chebyshev_distance(a, b)
       else                         raise ArgumentError.new("Unsupported metric: #{metric}")
       end
     end

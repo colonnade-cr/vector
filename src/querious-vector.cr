@@ -1,6 +1,7 @@
 require "querious-engine"
 require "./querious/vector/distance"
 require "./querious/vector/hnsw"
+require "./querious/vector/indexes"
 require "./querious/vector/vector_functions"
 
 module Querious
