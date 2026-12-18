@@ -14,6 +14,123 @@ module Querious
     alias VectorSlice = Slice(Float32) | Slice(Float64)
 
     # ------------------------------------------------------------------
+    # Fast 8x-unrolled Float32 SIMD-friendly pointer kernels (used by HnswIndex)
+    # ------------------------------------------------------------------
+
+    @[AlwaysInline]
+    def self.dot_product_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
+      i = 0
+      limit = n & ~7
+      s0 = 0.0_f32
+      s1 = 0.0_f32
+      s2 = 0.0_f32
+      s3 = 0.0_f32
+      s4 = 0.0_f32
+      s5 = 0.0_f32
+      s6 = 0.0_f32
+      s7 = 0.0_f32
+
+      while i < limit
+        s0 += pa[i] * pb[i]
+        s1 += pa[i + 1] * pb[i + 1]
+        s2 += pa[i + 2] * pb[i + 2]
+        s3 += pa[i + 3] * pb[i + 3]
+        s4 += pa[i + 4] * pb[i + 4]
+        s5 += pa[i + 5] * pb[i + 5]
+        s6 += pa[i + 6] * pb[i + 6]
+        s7 += pa[i + 7] * pb[i + 7]
+        i += 8
+      end
+
+      sum = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7))
+      while i < n
+        sum += pa[i] * pb[i]
+        i += 1
+      end
+      sum
+    end
+
+    @[AlwaysInline]
+    def self.l2_squared_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
+      i = 0
+      limit = n & ~7
+      s0 = 0.0_f32
+      s1 = 0.0_f32
+      s2 = 0.0_f32
+      s3 = 0.0_f32
+      s4 = 0.0_f32
+      s5 = 0.0_f32
+      s6 = 0.0_f32
+      s7 = 0.0_f32
+
+      while i < limit
+        d0 = pa[i] - pb[i]
+        d1 = pa[i + 1] - pb[i + 1]
+        d2 = pa[i + 2] - pb[i + 2]
+        d3 = pa[i + 3] - pb[i + 3]
+        d4 = pa[i + 4] - pb[i + 4]
+        d5 = pa[i + 5] - pb[i + 5]
+        d6 = pa[i + 6] - pb[i + 6]
+        d7 = pa[i + 7] - pb[i + 7]
+        s0 += d0 * d0
+        s1 += d1 * d1
+        s2 += d2 * d2
+        s3 += d3 * d3
+        s4 += d4 * d4
+        s5 += d5 * d5
+        s6 += d6 * d6
+        s7 += d7 * d7
+        i += 8
+      end
+
+      sum = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7))
+      while i < n
+        d = pa[i] - pb[i]
+        sum += d * d
+        i += 1
+      end
+      sum
+    end
+
+    @[AlwaysInline]
+    def self.l1_distance_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
+      i = 0
+      limit = n & ~7
+      s0 = 0.0_f32
+      s1 = 0.0_f32
+      s2 = 0.0_f32
+      s3 = 0.0_f32
+      s4 = 0.0_f32
+      s5 = 0.0_f32
+      s6 = 0.0_f32
+      s7 = 0.0_f32
+
+      while i < limit
+        s0 += (pa[i] - pb[i]).abs
+        s1 += (pa[i + 1] - pb[i + 1]).abs
+        s2 += (pa[i + 2] - pb[i + 2]).abs
+        s3 += (pa[i + 3] - pb[i + 3]).abs
+        s4 += (pa[i + 4] - pb[i + 4]).abs
+        s5 += (pa[i + 5] - pb[i + 5]).abs
+        s6 += (pa[i + 6] - pb[i + 6]).abs
+        s7 += (pa[i + 7] - pb[i + 7]).abs
+        i += 8
+      end
+
+      sum = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7))
+      while i < n
+        sum += (pa[i] - pb[i]).abs
+        i += 1
+      end
+      sum
+    end
+
+    @[AlwaysInline]
+    def self.norm_f32_ptr(pa : Pointer(Float32), n : Int32) : Float64
+      Math.sqrt(dot_product_f32_ptr(pa, pa, n).to_f64)
+    end
+
+    # ------------------------------------------------------------------
     # Fast 4x-unrolled SIMD-friendly float similarity kernels
     # ------------------------------------------------------------------
 
