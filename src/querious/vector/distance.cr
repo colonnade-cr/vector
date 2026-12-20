@@ -581,7 +581,8 @@ module Querious
       l1_distance(as_slice(a), as_slice(b))
     end
 
-    # Single-pass 4x-unrolled cosine distance `1.0 - cosine_similarity(a, b)` over `Float32` slices.
+    # Single-pass 8x-unrolled cosine distance `1.0 - cosine_similarity(a, b)` over `Float32` slices.
+    # Accumulates in full `Float64` precision (using AArch64 NEON FMA when available).
     # Returns `1.0` when either vector is empty or zero-norm.
     def self.cosine_distance(a : Slice(Float32), b : Slice(Float32)) : Float64
       n = check_same_dims(a.size, b.size)
@@ -590,51 +591,154 @@ module Querious
       pa = a.to_unsafe
       pb = b.to_unsafe
       i = 0
-      limit = n & ~3
+      limit = n & ~7
+      dot = 0.0
+      na = 0.0
+      nb = 0.0
 
-      dot0 = 0.0
-      dot1 = 0.0
-      dot2 = 0.0
-      dot3 = 0.0
-      na0 = 0.0
-      na1 = 0.0
-      na2 = 0.0
-      na3 = 0.0
-      nb0 = 0.0
-      nb1 = 0.0
-      nb2 = 0.0
-      nb3 = 0.0
+      {% if flag?(:aarch64) %}
+        if limit > 0
+          iters = (limit >> 3).to_u64
+          asm(
+            "movi v0.2d, #0\n" \
+            "movi v1.2d, #0\n" \
+            "movi v2.2d, #0\n" \
+            "movi v3.2d, #0\n" \
+            "movi v4.2d, #0\n" \
+            "movi v5.2d, #0\n" \
+            "movi v6.2d, #0\n" \
+            "movi v7.2d, #0\n" \
+            "movi v16.2d, #0\n" \
+            "movi v17.2d, #0\n" \
+            "movi v18.2d, #0\n" \
+            "movi v19.2d, #0\n" \
+            "mov x9, $3\n" \
+            "mov x10, $4\n" \
+            "mov x11, $5\n" \
+            "1:\n" \
+            "ldp q20, q21, [x9], #32\n" \
+            "ldp q22, q23, [x10], #32\n" \
+            "subs x11, x11, #1\n" \
+            "fcvtl v24.2d, v20.2s\n" \
+            "fcvtl2 v25.2d, v20.4s\n" \
+            "fcvtl v26.2d, v21.2s\n" \
+            "fcvtl2 v27.2d, v21.4s\n" \
+            "fcvtl v28.2d, v22.2s\n" \
+            "fcvtl2 v29.2d, v22.4s\n" \
+            "fcvtl v30.2d, v23.2s\n" \
+            "fcvtl2 v31.2d, v23.4s\n" \
+            "fmla v0.2d, v24.2d, v28.2d\n" \
+            "fmla v1.2d, v25.2d, v29.2d\n" \
+            "fmla v2.2d, v26.2d, v30.2d\n" \
+            "fmla v3.2d, v27.2d, v31.2d\n" \
+            "fmla v4.2d, v24.2d, v24.2d\n" \
+            "fmla v5.2d, v25.2d, v25.2d\n" \
+            "fmla v6.2d, v26.2d, v26.2d\n" \
+            "fmla v7.2d, v27.2d, v27.2d\n" \
+            "fmla v16.2d, v28.2d, v28.2d\n" \
+            "fmla v17.2d, v29.2d, v29.2d\n" \
+            "fmla v18.2d, v30.2d, v30.2d\n" \
+            "fmla v19.2d, v31.2d, v31.2d\n" \
+            "b.ne 1b\n" \
+            "fadd v0.2d, v0.2d, v1.2d\n" \
+            "fadd v2.2d, v2.2d, v3.2d\n" \
+            "fadd v0.2d, v0.2d, v2.2d\n" \
+            "faddp ${0:d}, v0.2d\n" \
+            "fadd v4.2d, v4.2d, v5.2d\n" \
+            "fadd v6.2d, v6.2d, v7.2d\n" \
+            "fadd v4.2d, v4.2d, v6.2d\n" \
+            "faddp ${1:d}, v4.2d\n" \
+            "fadd v16.2d, v16.2d, v17.2d\n" \
+            "fadd v18.2d, v18.2d, v19.2d\n" \
+            "fadd v16.2d, v16.2d, v18.2d\n" \
+            "faddp ${2:d}, v16.2d\n"
+                  : "=&w"(dot), "=&w"(na), "=&w"(nb)
+                  : "r"(pa), "r"(pb), "r"(iters)
+                  : "x9", "x10", "x11",
+                    "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
+                    "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23",
+                    "v24", "v25", "v26", "v27", "v28", "v29", "v30", "v31",
+                    "cc", "memory"
+          )
+          i = limit
+        end
+      {% else %}
+        dot0 = 0.0
+        dot1 = 0.0
+        dot2 = 0.0
+        dot3 = 0.0
+        dot4 = 0.0
+        dot5 = 0.0
+        dot6 = 0.0
+        dot7 = 0.0
+        na0 = 0.0
+        na1 = 0.0
+        na2 = 0.0
+        na3 = 0.0
+        na4 = 0.0
+        na5 = 0.0
+        na6 = 0.0
+        na7 = 0.0
+        nb0 = 0.0
+        nb1 = 0.0
+        nb2 = 0.0
+        nb3 = 0.0
+        nb4 = 0.0
+        nb5 = 0.0
+        nb6 = 0.0
+        nb7 = 0.0
 
-      while i < limit
-        a0 = pa[i].to_f64
-        b0 = pb[i].to_f64
-        a1 = pa[i + 1].to_f64
-        b1 = pb[i + 1].to_f64
-        a2 = pa[i + 2].to_f64
-        b2 = pb[i + 2].to_f64
-        a3 = pa[i + 3].to_f64
-        b3 = pb[i + 3].to_f64
+        while i < limit
+          a0 = pa[i].to_f64
+          a1 = pa[i + 1].to_f64
+          a2 = pa[i + 2].to_f64
+          a3 = pa[i + 3].to_f64
+          a4 = pa[i + 4].to_f64
+          a5 = pa[i + 5].to_f64
+          a6 = pa[i + 6].to_f64
+          a7 = pa[i + 7].to_f64
+          b0 = pb[i].to_f64
+          b1 = pb[i + 1].to_f64
+          b2 = pb[i + 2].to_f64
+          b3 = pb[i + 3].to_f64
+          b4 = pb[i + 4].to_f64
+          b5 = pb[i + 5].to_f64
+          b6 = pb[i + 6].to_f64
+          b7 = pb[i + 7].to_f64
 
-        dot0 += a0 * b0
-        dot1 += a1 * b1
-        dot2 += a2 * b2
-        dot3 += a3 * b3
+          dot0 += a0 * b0
+          dot1 += a1 * b1
+          dot2 += a2 * b2
+          dot3 += a3 * b3
+          dot4 += a4 * b4
+          dot5 += a5 * b5
+          dot6 += a6 * b6
+          dot7 += a7 * b7
 
-        na0 += a0 * a0
-        na1 += a1 * a1
-        na2 += a2 * a2
-        na3 += a3 * a3
+          na0 += a0 * a0
+          na1 += a1 * a1
+          na2 += a2 * a2
+          na3 += a3 * a3
+          na4 += a4 * a4
+          na5 += a5 * a5
+          na6 += a6 * a6
+          na7 += a7 * a7
 
-        nb0 += b0 * b0
-        nb1 += b1 * b1
-        nb2 += b2 * b2
-        nb3 += b3 * b3
-        i += 4
-      end
+          nb0 += b0 * b0
+          nb1 += b1 * b1
+          nb2 += b2 * b2
+          nb3 += b3 * b3
+          nb4 += b4 * b4
+          nb5 += b5 * b5
+          nb6 += b6 * b6
+          nb7 += b7 * b7
+          i += 8
+        end
 
-      dot = (dot0 + dot1) + (dot2 + dot3)
-      na = (na0 + na1) + (na2 + na3)
-      nb = (nb0 + nb1) + (nb2 + nb3)
+        dot = ((dot0 + dot1) + (dot2 + dot3)) + ((dot4 + dot5) + (dot6 + dot7))
+        na = ((na0 + na1) + (na2 + na3)) + ((na4 + na5) + (na6 + na7))
+        nb = ((nb0 + nb1) + (nb2 + nb3)) + ((nb4 + nb5) + (nb6 + nb7))
+      {% end %}
 
       while i < n
         av = pa[i].to_f64
