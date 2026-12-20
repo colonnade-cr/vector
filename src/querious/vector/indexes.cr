@@ -942,6 +942,11 @@ module Querious
         end
       end
 
+      # Assigns a data vector to its nearest k-means Voronoi centroid using L2
+      # squared distance (matching `run_kmeans_unlocked`, and equivalent to Cosine
+      # distance on unit-normalized vectors). Using L2 Voronoi assignment for
+      # `Metric::DotProduct` ensures `x ≈ c` so `c · q` accurately approximates
+      # `x · q` when probing centroids by inner product at query time.
       @[AlwaysInline]
       private def nearest_centroid_unlocked(vptr : Pointer(Float32)) : Int32
         cptr = @centroids.to_unsafe
@@ -949,7 +954,7 @@ module Querious
         best_c = 0
         best_d = Float64::INFINITY
         @centroids_count.times do |c|
-          d = centroid_distance_ptrs(vptr, cptr + c.to_i64 * dim, dim)
+          d = Vector.l2_squared_f32_ptr(vptr, cptr + c.to_i64 * dim, dim).to_f64
           if d < best_d
             best_d = d
             best_c = c

@@ -788,6 +788,28 @@ describe Querious::Vector do
       ivf.contains?(0_i64).should be_false
     end
 
+    it "assigns IvfFlatIndex DotProduct vectors to L2 Voronoi centroids for accurate partial-nprobe MIPS" do
+      # Cluster A has large norm around [3.0, 0.0], Cluster B has smaller norm around [0.25, 0.8].
+      # Assigning by -dot_product would misassign cluster B points into cluster A;
+      # L2 Voronoi assignment keeps each cluster intact so probing 1 cell for [0.0, 1.0] finds Cluster B.
+      cluster_a = Array(Array(Float32)).new(20) { |i| [3.0_f32 + i * 0.01_f32, 0.0_f32] }
+      cluster_b = Array(Array(Float32)).new(20) { |i| [0.25_f32, 0.8_f32 + i * 0.01_f32] }
+      all_vecs = cluster_a + cluster_b
+
+      ivf = Querious::Vector::IvfFlatIndex.new(
+        metric: Querious::Vector::Metric::DotProduct,
+        nlist: 2,
+        nprobe: 1,
+        seed: 42_u64,
+      )
+      ivf.train(all_vecs)
+      all_vecs.each_with_index { |v, i| ivf.add(i.to_i64, v) }
+
+      hits = ivf.search([0.0_f32, 1.0_f32], 5, nprobe: 1)
+      hits.size.should eq(5)
+      hits.map(&.[0]).should eq([39_i64, 38_i64, 37_i64, 36_i64, 35_i64])
+    end
+
     it "supports Hamming and Chebyshev metrics and vector_normalize SQL UDF with zero leaks" do
       a = [1.0_f32, 0.0_f32, 1.0_f32, 0.0_f32]
       b = [1.0_f32, 1.0_f32, 0.0_f32, 0.0_f32]

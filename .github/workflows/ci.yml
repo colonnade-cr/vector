@@ -12,5 +12,6 @@ jobs:
     uses: querious-cr/querious/.github/workflows/shard-ci.yml@main
     with:
       crystal_version: "1.22.3"
+      run_external_validation: true
     secrets:
       shards_token: ${{ secrets.SHARDS_TOKEN }}
