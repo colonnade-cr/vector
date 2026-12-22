@@ -11,9 +11,9 @@ module Querious
     # - `vector_norm(vec)` -> `Float64`
     # - `vector_dims(vec)` -> `Int64`
     #
-    # Every function accepts `Columnar::ListArray` (`Float32` / `Float64` / `Int32` / `Int64`),
-    # JSON/bracket string-encoded vectors in `Columnar::Utf8ViewArray`, and broadcast
-    # `Columnar::ConstantArray` literals.
+    # Every function accepts `Arrow::ListArray` (`Float32` / `Float64` / `Int32` / `Int64`),
+    # JSON/bracket string-encoded vectors in `Arrow::Utf8ViewArray`, and broadcast
+    # `Arrow::ConstantArray` literals.
     def self.register_all(session : Session) : Nil
       register_binary_metric(session, "cosine_distance") do |a, b|
         Vector.cosine_distance(a, b)
@@ -39,12 +39,12 @@ module Querious
         Vector.chebyshev_distance(a, b)
       end
 
-      session.register_udf("vector_normalize", Columnar::DataType.list(Columnar::DataType.float32)) do |args, pool|
+      session.register_udf("vector_normalize", Arrow::DataType.list(Arrow::DataType.float32)) do |args, pool|
         raise ArgumentError.new("vector_normalize expects 1 argument, got #{args.size}") unless args.size == 1
         reader = VectorColumnReader.new(args[0])
         len = reader.length
-        list_builder = Columnar::ListArrayBuilder.new(len, pool: pool)
-        val_builder = Columnar::PrimitiveArrayBuilder(Float32).new(len * 4, pool: pool)
+        list_builder = Arrow::ListArrayBuilder.new(len, pool: pool)
+        val_builder = Arrow::PrimitiveArrayBuilder(Float32).new(len * 4, pool: pool)
         begin
           len.times do |i|
             if vec = reader.at?(i)
@@ -69,11 +69,11 @@ module Querious
         end
       end
 
-      session.register_udf("vector_norm", Columnar::DataType.float64) do |args, pool|
+      session.register_udf("vector_norm", Arrow::DataType.float64) do |args, pool|
         raise ArgumentError.new("vector_norm expects 1 argument, got #{args.size}") unless args.size == 1
         reader = VectorColumnReader.new(args[0])
         len = reader.length
-        builder = Columnar::PrimitiveArrayBuilder(Float64).new(len, pool: pool)
+        builder = Arrow::PrimitiveArrayBuilder(Float64).new(len, pool: pool)
         begin
           len.times do |i|
             if vec = reader.at?(i)
@@ -89,11 +89,11 @@ module Querious
         end
       end
 
-      session.register_udf("vector_dims", Columnar::DataType.int64) do |args, pool|
+      session.register_udf("vector_dims", Arrow::DataType.int64) do |args, pool|
         raise ArgumentError.new("vector_dims expects 1 argument, got #{args.size}") unless args.size == 1
         reader = VectorColumnReader.new(args[0])
         len = reader.length
-        builder = Columnar::PrimitiveArrayBuilder(Int64).new(len, pool: pool)
+        builder = Arrow::PrimitiveArrayBuilder(Int64).new(len, pool: pool)
         begin
           len.times do |i|
             if dims = reader.dims_at?(i)
@@ -115,7 +115,7 @@ module Querious
       name : String,
       &op : VectorSlice, VectorSlice -> Float64
     ) : Nil
-      session.register_udf(name, Columnar::DataType.float64) do |args, pool|
+      session.register_udf(name, Arrow::DataType.float64) do |args, pool|
         raise ArgumentError.new("#{name} expects 2 arguments, got #{args.size}") unless args.size == 2
         left_arr = args[0]
         right_arr = args[1]
@@ -126,7 +126,7 @@ module Querious
 
         left = VectorColumnReader.new(left_arr)
         right = VectorColumnReader.new(right_arr)
-        builder = Columnar::PrimitiveArrayBuilder(Float64).new(len, pool: pool)
+        builder = Arrow::PrimitiveArrayBuilder(Float64).new(len, pool: pool)
         begin
           len.times do |i|
             va = left.at?(i)

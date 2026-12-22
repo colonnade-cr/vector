@@ -259,12 +259,12 @@ describe Querious::Vector do
         session = Querious::Session.new(env)
         session.register_vector_functions
 
-        schema = Querious::Columnar::Schema.new([
-          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-          Querious::Columnar::Field.new("emb", Querious::Columnar::DataType.list(Querious::Columnar::DataType.float32), nullable: true),
+        schema = Arrow::Schema.new([
+          Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+          Arrow::Field.new("emb", Arrow::DataType.list(Arrow::DataType.float32), nullable: true),
         ])
 
-        ids = Querious::Columnar::Int64Array.from_values([1_i64, 2_i64, 3_i64, 4_i64, 5_i64], pool: pool)
+        ids = Arrow::Int64Array.from_values([1_i64, 2_i64, 3_i64, 4_i64, 5_i64], pool: pool)
         embs = Querious::Vector.float32_list_array([
           [0.0_f32, 1.0_f32, 0.0_f32],  # orthogonal -> dist 1.0
           [1.0_f32, 0.0_f32, 0.0_f32],  # exact match -> dist 0.0
@@ -273,7 +273,7 @@ describe Querious::Vector do
           [0.7_f32, 0.7_f32, 0.0_f32],  # 45 deg -> dist ~0.293
         ] of Array(Float32)?, pool: pool)
 
-        batch = Querious::Columnar::RecordBatch.new(schema, [ids.as(Querious::Columnar::ColumnArray), embs.as(Querious::Columnar::ColumnArray)])
+        batch = Arrow::RecordBatch.new(schema, [ids.as(Arrow::ColumnArray), embs.as(Arrow::ColumnArray)])
         table = session.register_batches("docs", schema, [batch])
 
         begin
@@ -284,8 +284,8 @@ describe Querious::Vector do
             out_ids = [] of Int64
             out_dists = [] of Float64
             results.each do |rb|
-              id_col = rb[0].as(Querious::Columnar::Int64Array)
-              dist_col = rb[1].as(Querious::Columnar::Float64Array)
+              id_col = rb[0].as(Arrow::Int64Array)
+              dist_col = rb[1].as(Arrow::Float64Array)
               rb.row_count.times do |r|
                 out_ids << id_col[r].not_nil!
                 out_dists << dist_col[r].not_nil!
@@ -311,19 +311,19 @@ describe Querious::Vector do
         session = Querious::Session.new(env)
         session.register_vector_functions
 
-        schema = Querious::Columnar::Schema.new([
-          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-          Querious::Columnar::Field.new("emb", Querious::Columnar::DataType.utf8_view, nullable: true),
+        schema = Arrow::Schema.new([
+          Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+          Arrow::Field.new("emb", Arrow::DataType.utf8_view, nullable: true),
         ])
 
-        ids = Querious::Columnar::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool)
-        embs = Querious::Columnar::Utf8ViewArray.from_nullable([
+        ids = Arrow::Int64Array.from_values([1_i64, 2_i64, 3_i64], pool: pool)
+        embs = Arrow::Utf8ViewArray.from_nullable([
           "[3.0, 4.0, 0.0]",
           "[1.0, 0.0, 0.0]",
           nil,
         ], pool: pool)
 
-        batch = Querious::Columnar::RecordBatch.new(schema, [ids.as(Querious::Columnar::ColumnArray), embs.as(Querious::Columnar::ColumnArray)])
+        batch = Arrow::RecordBatch.new(schema, [ids.as(Arrow::ColumnArray), embs.as(Arrow::ColumnArray)])
         table = session.register_batches("str_docs", schema, [batch])
 
         begin
@@ -346,12 +346,12 @@ describe Querious::Vector do
             rb = results[0]
             rb.row_count.should eq(3)
 
-            cos_col = rb[1].as(Querious::Columnar::Float64Array)
-            l2_col = rb[2].as(Querious::Columnar::Float64Array)
-            dp_col = rb[3].as(Querious::Columnar::Float64Array)
-            l1_col = rb[4].as(Querious::Columnar::Float64Array)
-            norm_col = rb[5].as(Querious::Columnar::Float64Array)
-            dims_col = rb[6].as(Querious::Columnar::Int64Array)
+            cos_col = rb[1].as(Arrow::Float64Array)
+            l2_col = rb[2].as(Arrow::Float64Array)
+            dp_col = rb[3].as(Arrow::Float64Array)
+            l1_col = rb[4].as(Arrow::Float64Array)
+            norm_col = rb[5].as(Arrow::Float64Array)
+            dims_col = rb[6].as(Arrow::Int64Array)
 
             # Row 0: [3, 4, 0]
             cos_col[0].not_nil!.should be_close(1.0 - 3.0 / 5.0, 1e-12)
@@ -395,14 +395,14 @@ describe Querious::Vector do
           [1.0, 0.0, 0.0],
           [0.0, 2.0, 0.0],
         ] of Array(Float64)?, pool: pool)
-        lit_val = Querious::Columnar::Utf8ViewArray.from_values(["[1.0, 0.0, 0.0]"], pool: pool)
-        const_col = Querious::Columnar::ConstantArray.new(lit_val, 2)
+        lit_val = Arrow::Utf8ViewArray.from_values(["[1.0, 0.0, 0.0]"], pool: pool)
+        const_col = Arrow::ConstantArray.new(lit_val, 2)
 
         begin
           udf = session.udf?("l2_distance").not_nil!
-          out = udf.invoke([list_col.as(Querious::Columnar::ColumnArray), const_col.as(Querious::Columnar::ColumnArray)], pool)
+          out = udf.invoke([list_col.as(Arrow::ColumnArray), const_col.as(Arrow::ColumnArray)], pool)
           begin
-            f64 = out.as(Querious::Columnar::Float64Array)
+            f64 = out.as(Arrow::Float64Array)
             f64[0].not_nil!.should be_close(0.0, 1e-12)
             f64[1].not_nil!.should be_close(Math.sqrt(5.0), 1e-12)
           ensure
@@ -410,9 +410,9 @@ describe Querious::Vector do
           end
 
           dims_udf = session.udf?("vector_dims").not_nil!
-          dims_out = dims_udf.invoke([list_col.as(Querious::Columnar::ColumnArray)], pool)
+          dims_out = dims_udf.invoke([list_col.as(Arrow::ColumnArray)], pool)
           begin
-            dims_out.as(Querious::Columnar::Int64Array).to_a.should eq([3_i64, 3_i64])
+            dims_out.as(Arrow::Int64Array).to_a.should eq([3_i64, 3_i64])
           ensure
             dims_out.release
           end
@@ -452,19 +452,19 @@ describe Querious::Vector do
         session.register_table("nn_hits", nn_table)
 
         # Register a relational docs table to test SQL JOIN against VectorSearchTable.
-        docs_schema = Querious::Columnar::Schema.new([
-          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-          Querious::Columnar::Field.new("title", Querious::Columnar::DataType.utf8_view, nullable: false),
+        docs_schema = Arrow::Schema.new([
+          Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+          Arrow::Field.new("title", Arrow::DataType.utf8_view, nullable: false),
         ])
-        doc_ids = Querious::Columnar::Int64Array.from_values([101_i64, 102_i64, 103_i64, 104_i64, 105_i64], pool: pool)
-        doc_titles = Querious::Columnar::Utf8ViewArray.from_values([
+        doc_ids = Arrow::Int64Array.from_values([101_i64, 102_i64, 103_i64, 104_i64, 105_i64], pool: pool)
+        doc_titles = Arrow::Utf8ViewArray.from_values([
           "Vector Kernels",
           "HNSW Graphs",
           "Streaming Windows",
           "SIMD Auto-Vectorization",
           "Unrelated Topic",
         ], pool: pool)
-        docs_batch = Querious::Columnar::RecordBatch.new(docs_schema, [doc_ids.as(Querious::Columnar::ColumnArray), doc_titles.as(Querious::Columnar::ColumnArray)])
+        docs_batch = Arrow::RecordBatch.new(docs_schema, [doc_ids.as(Arrow::ColumnArray), doc_titles.as(Arrow::ColumnArray)])
         docs_table = session.register_batches("docs", docs_schema, [docs_batch])
 
         begin
@@ -476,9 +476,9 @@ describe Querious::Vector do
             ids = [] of Int64
             tags = [] of String?
             filtered.each do |rb|
-              id_col = rb[0].as(Querious::Columnar::Int64Array)
-              dist_col = rb[1].as(Querious::Columnar::Float64Array)
-              tag_col = rb[2].as(Querious::Columnar::Utf8ViewArray)
+              id_col = rb[0].as(Arrow::Int64Array)
+              dist_col = rb[1].as(Arrow::Float64Array)
+              tag_col = rb[2].as(Arrow::Utf8ViewArray)
               rb.row_count.times do |r|
                 ids << id_col[r].not_nil!
                 dist_col[r].not_nil!.should be < 0.2
@@ -506,8 +506,8 @@ describe Querious::Vector do
             out_ids = [] of Int64
             out_titles = [] of String
             joined.each do |rb|
-              id_col = rb[0].as(Querious::Columnar::Int64Array)
-              title_col = rb[1].as(Querious::Columnar::Utf8ViewArray)
+              id_col = rb[0].as(Arrow::Int64Array)
+              title_col = rb[1].as(Arrow::Utf8ViewArray)
               rb.row_count.times do |r|
                 out_ids << id_col[r].not_nil!
                 out_titles << title_col[r].not_nil!
@@ -527,7 +527,7 @@ describe Querious::Vector do
             proj_ids = [] of Int64
             proj_only.each do |rb|
               rb.column_count.should eq(1)
-              id_col = rb[0].as(Querious::Columnar::Int64Array)
+              id_col = rb[0].as(Arrow::Int64Array)
               rb.row_count.times { |r| proj_ids << id_col[r].not_nil! }
             end
             proj_ids.should eq([101_i64, 104_i64])
@@ -689,7 +689,7 @@ describe Querious::Vector do
         session.register_table("filtered_nn", tbl)
         res = session.collect(session.sql("SELECT doc_id FROM filtered_nn"))
         begin
-          ids = res[0][0].as(Querious::Columnar::Int64Array).to_a.compact
+          ids = res[0][0].as(Arrow::Int64Array).to_a.compact
           ids.size.should eq(5)
           ids.all? { |id| id % 10 == 0 }.should be_true
         ensure
@@ -840,13 +840,13 @@ describe Querious::Vector do
         session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
         session.register_vector_functions
 
-        schema = Querious::Columnar::Schema.new([
-          Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-          Querious::Columnar::Field.new("v", Querious::Columnar::DataType.utf8_view, nullable: true),
+        schema = Arrow::Schema.new([
+          Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+          Arrow::Field.new("v", Arrow::DataType.utf8_view, nullable: true),
         ])
-        ids = Querious::Columnar::Int64Array.from_values([1_i64, 2_i64], pool: pool)
-        vs = Querious::Columnar::Utf8ViewArray.from_nullable(["[3.0, 4.0, 0.0]", nil], pool: pool)
-        batch = Querious::Columnar::RecordBatch.new(schema, [ids.as(Querious::Columnar::ColumnArray), vs.as(Querious::Columnar::ColumnArray)])
+        ids = Arrow::Int64Array.from_values([1_i64, 2_i64], pool: pool)
+        vs = Arrow::Utf8ViewArray.from_nullable(["[3.0, 4.0, 0.0]", nil], pool: pool)
+        batch = Arrow::RecordBatch.new(schema, [ids.as(Arrow::ColumnArray), vs.as(Arrow::ColumnArray)])
         tbl = session.register_batches("vec_ext", schema, [batch])
         begin
           res = session.collect(session.sql(<<-SQL))
@@ -860,13 +860,13 @@ describe Querious::Vector do
           SQL
           begin
             r = res[0]
-            r["hd"].as(Querious::Columnar::Float64Array)[0].not_nil!.should be_close(2.0, 1e-9)
-            r["hd"].as(Querious::Columnar::Float64Array)[1].should be_nil
-            r["cd"].as(Querious::Columnar::Float64Array)[0].not_nil!.should be_close(3.0, 1e-9)
-            r["cd"].as(Querious::Columnar::Float64Array)[1].should be_nil
-            r["norm_unit"].as(Querious::Columnar::Float64Array)[0].not_nil!.should be_close(1.0, 1e-6)
-            r["norm_unit"].as(Querious::Columnar::Float64Array)[1].should be_nil
-            r["cos_x"].as(Querious::Columnar::Float64Array)[0].not_nil!.should be_close(0.6, 1e-6)
+            r["hd"].as(Arrow::Float64Array)[0].not_nil!.should be_close(2.0, 1e-9)
+            r["hd"].as(Arrow::Float64Array)[1].should be_nil
+            r["cd"].as(Arrow::Float64Array)[0].not_nil!.should be_close(3.0, 1e-9)
+            r["cd"].as(Arrow::Float64Array)[1].should be_nil
+            r["norm_unit"].as(Arrow::Float64Array)[0].not_nil!.should be_close(1.0, 1e-6)
+            r["norm_unit"].as(Arrow::Float64Array)[1].should be_nil
+            r["cos_x"].as(Arrow::Float64Array)[0].not_nil!.should be_close(0.6, 1e-6)
           ensure
             res.each(&.release)
           end

@@ -877,7 +877,7 @@ module VectorOracleValidator
 
   def self.validate_sql_and_memory_pool : Nil
     puts "[5/5] Validating SQL Vector UDFs, VectorSearchTable, and zero MemoryPool leaks..."
-    pool = Querious::Columnar::MemoryPool.new
+    pool = Arrow::MemoryPool.new
     begin
       env = Querious::RuntimeEnv.new(memory_pool: pool)
       session = Querious::Session.new(env)
@@ -894,15 +894,15 @@ module VectorOracleValidator
       query_literal = "[#{query_vec.join(", ")}]"
 
       # 5a. SQL UDFs on ListArray(Float32) with NULLs compared against Float64 oracle
-      schema = Querious::Columnar::Schema.new([
-        Querious::Columnar::Field.new("id", Querious::Columnar::DataType.int64, nullable: false),
-        Querious::Columnar::Field.new("emb", Querious::Columnar::DataType.list(Querious::Columnar::DataType.float32), nullable: true),
+      schema = Arrow::Schema.new([
+        Arrow::Field.new("id", Arrow::DataType.int64, nullable: false),
+        Arrow::Field.new("emb", Arrow::DataType.list(Arrow::DataType.float32), nullable: true),
       ])
-      ids_arr = Querious::Columnar::Int64Array.from_values(Array(Int64).new(n_rows, &.to_i64), pool: pool)
+      ids_arr = Arrow::Int64Array.from_values(Array(Int64).new(n_rows, &.to_i64), pool: pool)
       emb_arr = Querious::Vector.float32_list_array(raw_vecs, pool: pool)
-      batch = Querious::Columnar::RecordBatch.new(schema, [
-        ids_arr.as(Querious::Columnar::ColumnArray),
-        emb_arr.as(Querious::Columnar::ColumnArray),
+      batch = Arrow::RecordBatch.new(schema, [
+        ids_arr.as(Arrow::ColumnArray),
+        emb_arr.as(Arrow::ColumnArray),
       ])
       tbl = session.register_batches("vec_docs", schema, [batch])
 
@@ -926,16 +926,16 @@ module VectorOracleValidator
         begin
           seen_rows = 0
           res.each do |rb|
-            id_col = rb["id"].as(Querious::Columnar::Int64Array)
-            cos_col = rb["cos_d"].as(Querious::Columnar::Float64Array)
-            l2_col = rb["l2_d"].as(Querious::Columnar::Float64Array)
-            dp_col = rb["dp"].as(Querious::Columnar::Float64Array)
-            l1_col = rb["l1_d"].as(Querious::Columnar::Float64Array)
-            ham_col = rb["ham_d"].as(Querious::Columnar::Float64Array)
-            cheb_col = rb["cheb_d"].as(Querious::Columnar::Float64Array)
-            norm_col = rb["vnorm"].as(Querious::Columnar::Float64Array)
-            dims_col = rb["vdims"].as(Querious::Columnar::Int64Array)
-            unorm_col = rb["unit_norm"].as(Querious::Columnar::Float64Array)
+            id_col = rb["id"].as(Arrow::Int64Array)
+            cos_col = rb["cos_d"].as(Arrow::Float64Array)
+            l2_col = rb["l2_d"].as(Arrow::Float64Array)
+            dp_col = rb["dp"].as(Arrow::Float64Array)
+            l1_col = rb["l1_d"].as(Arrow::Float64Array)
+            ham_col = rb["ham_d"].as(Arrow::Float64Array)
+            cheb_col = rb["cheb_d"].as(Arrow::Float64Array)
+            norm_col = rb["vnorm"].as(Arrow::Float64Array)
+            dims_col = rb["vdims"].as(Arrow::Int64Array)
+            unorm_col = rb["unit_norm"].as(Arrow::Float64Array)
 
             rb.row_count.times do |r|
               id = id_col[r].not_nil!.to_i32
@@ -1003,10 +1003,10 @@ module VectorOracleValidator
         begin
           out_ids = [] of Int64
           joined.each do |rb|
-            id_c = rb["doc_id"].as(Querious::Columnar::Int64Array)
-            d_c = rb["distance"].as(Querious::Columnar::Float64Array)
-            l_c = rb["label"].as(Querious::Columnar::Utf8ViewArray)
-            sd_c = rb["sql_dist"].as(Querious::Columnar::Float64Array)
+            id_c = rb["doc_id"].as(Arrow::Int64Array)
+            d_c = rb["distance"].as(Arrow::Float64Array)
+            l_c = rb["label"].as(Arrow::Utf8ViewArray)
+            sd_c = rb["sql_dist"].as(Arrow::Float64Array)
             rb.row_count.times do |r|
               did = id_c[r].not_nil!
               out_ids << did

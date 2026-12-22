@@ -1,4 +1,5 @@
 require "digest/crc32"
+require "sync"
 require "querious-engine"
 require "./distance"
 
@@ -16,46 +17,6 @@ module Querious
     class HnswIndex
       MAGIC   = Bytes[81, 72, 78, 83] # "QHNS"
       VERSION = 1_u16
-
-      # Lightweight reader-writer lock using `Atomic(Int32)` for concurrent
-      # multi-fiber reads (both single-threaded and `-Dexecution_context`) and
-      # exclusive writer synchronization.
-      private class RWLock
-        @state = Atomic(Int32).new(0)
-        @write_mutex = Mutex.new
-
-        @[AlwaysInline]
-        def read_synchronize(&)
-          loop do
-            cur = @state.get(:acquire)
-            if cur >= 0
-              break if @state.compare_and_set(cur, cur + 1, :acquire_release, :acquire)[1]
-            else
-              Fiber.yield
-            end
-          end
-          begin
-            yield
-          ensure
-            @state.sub(1, :release)
-          end
-        end
-
-        @[AlwaysInline]
-        def write_synchronize(&)
-          @write_mutex.synchronize do
-            loop do
-              break if @state.compare_and_set(0, -1, :acquire_release, :acquire)[1]
-              Fiber.yield
-            end
-            begin
-              yield
-            ensure
-              @state.set(0, :release)
-            end
-          end
-        end
-      end
 
       private struct Candidate
         include Comparable(Candidate)
@@ -307,8 +268,8 @@ module Querious
       property ef_search : Int32
       getter dimension : Int32?
 
-      @lock = RWLock.new
-      @pool_mutex = Mutex.new
+      @lock = Sync::RWLock.new
+      @pool_mutex = Sync::Mutex.new
       @scratch_pool : Array(SearchScratch)
       @write_scratch : SearchScratch
 
@@ -329,7 +290,7 @@ module Querious
       @l0_counts : Pointer(Int32) = Pointer(Int32).null
       @upper_neighbors : Array(Array(Array(Int32))?)
 
-      # Writer-only scratch buffers (guarded by `@lock.write_synchronize`).
+      # Writer-only scratch buffers (guarded by `@lock.write`).
       @selected_buf : Array(Candidate)
       @pruned_buf : Array(Candidate)
       @shrink_buf : Array(Candidate)
@@ -368,12 +329,12 @@ module Querious
 
       # Number of active (non-deleted) vectors currently indexed.
       def size : Int32
-        @lock.read_synchronize { @live_count }
+        @lock.read { @live_count }
       end
 
       # Total number of internal graph nodes (active + tombstoned).
       def total_nodes : Int32
-        @lock.read_synchronize { @node_ids.size }
+        @lock.read { @node_ids.size }
       end
 
       def empty? : Bool
@@ -381,7 +342,7 @@ module Querious
       end
 
       def contains?(id : Int64) : Bool
-        @lock.read_synchronize { @id_to_node.has_key?(id) }
+        @lock.read { @id_to_node.has_key?(id) }
       end
 
       # Inserts (or replaces) a vector under `id`. Validates finiteness (rejects NaN/Inf).
@@ -391,7 +352,7 @@ module Querious
         raise ArgumentError.new("Cannot insert an empty vector into HnswIndex") if src_len == 0
         Vector.validate_finite!(src_ptr, src_len)
 
-        @lock.write_synchronize do
+        @lock.write do
           add_unlocked(id, src_ptr, src_len)
         end
       end
@@ -399,7 +360,7 @@ module Querious
       # Soft-deletes `id` via tombstone exclusion and repairs `@entry_point` if deleted.
       # Returns `true` if `id` existed and was removed, `false` otherwise.
       def delete(id : Int64) : Bool
-        @lock.write_synchronize do
+        @lock.write do
           node = @id_to_node.delete(id)
           return false unless node
           unless @deleted[node]
@@ -416,7 +377,7 @@ module Querious
       # Rebuilds the HNSW graph cleanly in-place from all active (non-deleted)
       # vectors, reclaiming all tombstone nodes and restoring optimal connectivity.
       def compact! : Nil
-        @lock.write_synchronize do
+        @lock.write do
           return if @live_count == @node_ids.size
           dim = @dim
           if @live_count == 0
@@ -454,7 +415,7 @@ module Querious
         return [] of {Int64, Float64} if k <= 0
         Vector.validate_finite!(query.to_unsafe, query.size)
 
-        @lock.read_synchronize do
+        @lock.read do
           return [] of {Int64, Float64} if @live_count == 0 || @entry_point < 0
           dim = @dim
           unless query.size == dim
@@ -522,7 +483,7 @@ module Querious
         return [] of {Int64, Float64} if k <= 0
         Vector.validate_finite!(query.to_unsafe, query.size)
 
-        @lock.read_synchronize do
+        @lock.read do
           return [] of {Int64, Float64} if @live_count == 0 || @entry_point < 0
           dim = @dim
           unless query.size == dim
@@ -576,7 +537,7 @@ module Querious
 
       # Serializes this HNSW index deterministically to `io` with a trailing IEEE CRC32 checksum.
       def save(io : IO) : Nil
-        bytes = @lock.read_synchronize { to_bytes_unlocked }
+        bytes = @lock.read { to_bytes_unlocked }
         io.write(bytes)
       end
 
@@ -1513,7 +1474,7 @@ module Querious
       getter ef : Int32?
       getter id_column : String
       getter distance_column : String
-      getter schema : Columnar::Schema
+      getter schema : Arrow::Schema
       getter filter : Proc(Int64, Bool)?
 
       @metadata_names : Array(String)
@@ -1533,8 +1494,8 @@ module Querious
         @query = query.is_a?(Array(Float32)) ? query.dup : query.to_a
 
         fields = [
-          Columnar::Field.new(@id_column, Columnar::DataType.int64, nullable: false),
-          Columnar::Field.new(@distance_column, Columnar::DataType.float64, nullable: false),
+          Arrow::Field.new(@id_column, Arrow::DataType.int64, nullable: false),
+          Arrow::Field.new(@distance_column, Arrow::DataType.float64, nullable: false),
         ]
 
         @metadata_names = [] of String
@@ -1543,11 +1504,11 @@ module Querious
           meta.each do |col_name, lookup|
             @metadata_names << col_name
             @metadata_maps << lookup
-            fields << Columnar::Field.new(col_name, Columnar::DataType.utf8_view, nullable: true)
+            fields << Arrow::Field.new(col_name, Arrow::DataType.utf8_view, nullable: true)
           end
         end
 
-        @schema = Columnar::Schema.new(fields)
+        @schema = Arrow::Schema.new(fields)
       end
 
       def boundedness : Boundedness
@@ -1574,7 +1535,7 @@ module Querious
 
       # Physical execution plan for `VectorSearchTable`.
       class VectorSearchExec < ExecutionPlan
-        getter schema : Columnar::Schema
+        getter schema : Arrow::Schema
         getter projection : Array(Int32)?
         getter fetch : Int64?
 
@@ -1582,7 +1543,7 @@ module Querious
         @query : Array(Float32)
         @k : Int32
         @ef : Int32?
-        @full_schema : Columnar::Schema
+        @full_schema : Arrow::Schema
         @metadata_maps : Array(Hash(Int64, String))
         @filter : Proc(Int64, Bool)?
 
@@ -1591,7 +1552,7 @@ module Querious
           @query : Array(Float32),
           @k : Int32,
           @ef : Int32?,
-          @full_schema : Columnar::Schema,
+          @full_schema : Arrow::Schema,
           @metadata_maps : Array(Hash(Int64, String)),
           @projection : Array(Int32)? = nil,
           @fetch : Int64? = nil,
@@ -1646,18 +1607,18 @@ module Querious
       end
 
       private class VectorSearchStream < RecordBatchStream
-        getter schema : Columnar::Schema
+        getter schema : Arrow::Schema
 
         @index : HnswIndex
         @query : Array(Float32)
         @k : Int32
         @ef : Int32?
-        @full_schema : Columnar::Schema
+        @full_schema : Arrow::Schema
         @metadata_maps : Array(Hash(Int64, String))
         @projection : Array(Int32)?
         @fetch : Int64?
         @filter : Proc(Int64, Bool)?
-        @pool : Columnar::MemoryPool
+        @pool : Arrow::MemoryPool
         @cancellation : CancellationToken
         @state : Int32 = 0
 
@@ -1666,13 +1627,13 @@ module Querious
           @query : Array(Float32),
           @k : Int32,
           @ef : Int32?,
-          @schema : Columnar::Schema,
-          @full_schema : Columnar::Schema,
+          @schema : Arrow::Schema,
+          @full_schema : Arrow::Schema,
           @metadata_maps : Array(Hash(Int64, String)),
           @projection : Array(Int32)?,
           @fetch : Int64?,
           @filter : Proc(Int64, Bool)?,
-          @pool : Columnar::MemoryPool,
+          @pool : Arrow::MemoryPool,
           @cancellation : CancellationToken,
         )
         end
@@ -1709,16 +1670,16 @@ module Querious
           @state = 2
         end
 
-        private def build_batch(hits : Array({Int64, Float64})) : Columnar::RecordBatch
+        private def build_batch(hits : Array({Int64, Float64})) : Arrow::RecordBatch
           col_indices = @projection || Array(Int32).new(@full_schema.size) { |i| i }
-          columns = Array(Columnar::ColumnArray).new(col_indices.size)
+          columns = Array(Arrow::ColumnArray).new(col_indices.size)
           n = hits.size
 
           begin
             col_indices.each do |col_idx|
               case col_idx
               when 0
-                builder = Columnar::PrimitiveArrayBuilder(Int64).new(n, pool: @pool)
+                builder = Arrow::PrimitiveArrayBuilder(Int64).new(n, pool: @pool)
                 begin
                   hits.each { |id, _| builder.append(id) }
                   columns << builder.finish
@@ -1727,7 +1688,7 @@ module Querious
                   raise ex
                 end
               when 1
-                builder = Columnar::PrimitiveArrayBuilder(Float64).new(n, pool: @pool)
+                builder = Arrow::PrimitiveArrayBuilder(Float64).new(n, pool: @pool)
                 begin
                   hits.each { |_, dist| builder.append(dist) }
                   columns << builder.finish
@@ -1737,7 +1698,7 @@ module Querious
                 end
               else
                 meta_map = @metadata_maps[col_idx - 2]
-                builder = Columnar::Utf8ViewArrayBuilder.new(n, pool: @pool)
+                builder = Arrow::Utf8ViewArrayBuilder.new(n, pool: @pool)
                 begin
                   hits.each { |id, _| builder.append_nullable(meta_map[id]?) }
                   columns << builder.finish
@@ -1748,7 +1709,7 @@ module Querious
               end
             end
 
-            Columnar::RecordBatch.new(@schema, columns, n)
+            Arrow::RecordBatch.new(@schema, columns, n)
           rescue ex
             columns.each(&.release)
             raise ex

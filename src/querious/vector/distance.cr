@@ -1233,15 +1233,15 @@ module Querious
     end
 
     # Stateful per-column vector extractor supporting:
-    # - `Columnar::ListArray` of `Float32Array` or `Float64Array` (zero-copy!)
-    # - `Columnar::ListArray` of `Int32Array` or `Int64Array`
-    # - `Columnar::Utf8ViewArray` containing JSON/bracket vectors (`"[0.1, 0.2]"`)
+    # - `Arrow::ListArray` of `Float32Array` or `Float64Array` (zero-copy!)
+    # - `Arrow::ListArray` of `Int32Array` or `Int64Array`
+    # - `Arrow::Utf8ViewArray` containing JSON/bracket vectors (`"[0.1, 0.2]"`)
     #   with single-entry byte cache so broadcast query literals are parsed once per batch
-    # - `Columnar::ConstantArray` wrapping any of the above (parsed/extracted once!)
+    # - `Arrow::ConstantArray` wrapping any of the above (parsed/extracted once!)
     class VectorColumnReader
       getter length : Int32
 
-      @source : Columnar::ColumnArray
+      @source : Arrow::ColumnArray
       @is_constant : Bool
       @const_resolved : Bool = false
       @const_value : VectorSlice? = nil
@@ -1251,9 +1251,9 @@ module Querious
       @cached_parsed : Array(Float64)? = nil
       @scratch : Array(Float64)? = nil
 
-      def initialize(array : Columnar::ColumnArray)
+      def initialize(array : Arrow::ColumnArray)
         @length = array.length
-        if array.is_a?(Columnar::ConstantArray)
+        if array.is_a?(Arrow::ConstantArray)
           @is_constant = true
           @source = array.value
         else
@@ -1285,7 +1285,7 @@ module Querious
         src = @source
         return nil if src.null?(actual_row)
 
-        if src.is_a?(Columnar::ListArray)
+        if src.is_a?(Arrow::ListArray)
           s, e = src.value_range(actual_row)
           return (e - s).to_i64
         end
@@ -1297,37 +1297,37 @@ module Querious
         end
       end
 
-      private def extract_row(src : Columnar::ColumnArray, row : Int32) : VectorSlice?
+      private def extract_row(src : Arrow::ColumnArray, row : Int32) : VectorSlice?
         return nil if src.null?(row)
 
         case src
-        when Columnar::ListArray
+        when Arrow::ListArray
           s, e = src.value_range(row)
           count = e - s
           vals = src.values
           case vals
-          when Columnar::Float32Array
+          when Arrow::Float32Array
             if v = vals.validity
               (s...e).each do |idx|
                 return nil if v.null?(idx)
               end
             end
             Slice.new(vals.values_ptr + s, count)
-          when Columnar::Float64Array
+          when Arrow::Float64Array
             if v = vals.validity
               (s...e).each do |idx|
                 return nil if v.null?(idx)
               end
             end
             Slice.new(vals.values_ptr + s, count)
-          when Columnar::Int64Array
+          when Arrow::Int64Array
             extract_int_list(vals, s, e)
-          when Columnar::Int32Array
+          when Arrow::Int32Array
             extract_int_list(vals, s, e)
           else
             raise TypeError.new("Unsupported ListArray element type for vector: #{vals.data_type}")
           end
-        when Columnar::Utf8ViewArray
+        when Arrow::Utf8ViewArray
           bytes = src.raw_bytes(row)
           if (cb = @cached_bytes) && (cp = @cached_parsed) && cb == bytes
             return Slice.new(cp.to_unsafe, cp.size)
@@ -1342,7 +1342,7 @@ module Querious
       end
 
       private def extract_int_list(
-        vals : Columnar::PrimitiveArray(T),
+        vals : Arrow::PrimitiveArray(T),
         s : Int32,
         e : Int32,
       ) : Slice(Float64)? forall T
@@ -1365,17 +1365,17 @@ module Querious
 
     # Convenience one-shot vector extractor for a single row of any supported column array.
     # For batch loops, prefer `VectorColumnReader` to benefit from constant/literal caching.
-    def self.extract_vector(array : Columnar::ColumnArray, row : Int32) : VectorSlice?
+    def self.extract_vector(array : Arrow::ColumnArray, row : Int32) : VectorSlice?
       VectorColumnReader.new(array).at?(row)
     end
 
-    # Builds an off-GC `Columnar::ListArray` of `Float32` embeddings from Crystal arrays.
+    # Builds an off-GC `Arrow::ListArray` of `Float32` embeddings from Crystal arrays.
     def self.float32_list_array(
       vectors : Array(Array(Float32)?),
-      pool : Columnar::MemoryPool = Columnar::MemoryPool.default,
-    ) : Columnar::ListArray
-      list_builder = Columnar::ListArrayBuilder.new(vectors.size, pool: pool)
-      val_builder = Columnar::PrimitiveArrayBuilder(Float32).new(vectors.size * 4, pool: pool)
+      pool : Arrow::MemoryPool = Arrow::MemoryPool.default,
+    ) : Arrow::ListArray
+      list_builder = Arrow::ListArrayBuilder.new(vectors.size, pool: pool)
+      val_builder = Arrow::PrimitiveArrayBuilder(Float32).new(vectors.size * 4, pool: pool)
       begin
         vectors.each do |vec|
           if vec.nil?
@@ -1399,13 +1399,13 @@ module Querious
       end
     end
 
-    # Builds an off-GC `Columnar::ListArray` of `Float64` embeddings from Crystal arrays.
+    # Builds an off-GC `Arrow::ListArray` of `Float64` embeddings from Crystal arrays.
     def self.float64_list_array(
       vectors : Array(Array(Float64)?),
-      pool : Columnar::MemoryPool = Columnar::MemoryPool.default,
-    ) : Columnar::ListArray
-      list_builder = Columnar::ListArrayBuilder.new(vectors.size, pool: pool)
-      val_builder = Columnar::PrimitiveArrayBuilder(Float64).new(vectors.size * 4, pool: pool)
+      pool : Arrow::MemoryPool = Arrow::MemoryPool.default,
+    ) : Arrow::ListArray
+      list_builder = Arrow::ListArrayBuilder.new(vectors.size, pool: pool)
+      val_builder = Arrow::PrimitiveArrayBuilder(Float64).new(vectors.size * 4, pool: pool)
       begin
         vectors.each do |vec|
           if vec.nil?

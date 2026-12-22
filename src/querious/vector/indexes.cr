@@ -1,3 +1,4 @@
+require "sync"
 require "./distance"
 
 module Querious
@@ -95,7 +96,7 @@ module Querious
       getter metric : Metric
       getter dimension : Int32?
 
-      @mutex = Mutex.new(:reentrant)
+      @mutex = Sync::RWLock.new
       @dim : Int32 = 0
       @ids : Array(Int64)
       @id_to_slot : Hash(Int64, Int32)
@@ -109,7 +110,7 @@ module Querious
       end
 
       def size : Int32
-        @mutex.synchronize { @ids.size }
+        @mutex.read { @ids.size }
       end
 
       def empty? : Bool
@@ -117,7 +118,7 @@ module Querious
       end
 
       def contains?(id : Int64) : Bool
-        @mutex.synchronize { @id_to_slot.has_key?(id) }
+        @mutex.read { @id_to_slot.has_key?(id) }
       end
 
       def add(id : Int64, vector : Array(Float32) | Slice(Float32)) : Nil
@@ -126,7 +127,7 @@ module Querious
         raise ArgumentError.new("Cannot insert an empty vector into FlatIndex") if src_len == 0
         Vector.validate_finite!(src_ptr, src_len)
 
-        @mutex.synchronize do
+        @mutex.write do
           if @dim == 0
             @dim = src_len
             @dimension = src_len
@@ -154,7 +155,7 @@ module Querious
       end
 
       def delete(id : Int64) : Bool
-        @mutex.synchronize do
+        @mutex.write do
           slot = @id_to_slot.delete(id)
           return false unless slot
           last = @ids.size - 1
@@ -181,7 +182,7 @@ module Querious
         return [] of {Int64, Float64} if k <= 0
         Vector.validate_finite!(query.to_unsafe, query.size)
 
-        @mutex.synchronize do
+        @mutex.read do
           n = @ids.size
           return [] of {Int64, Float64} if n == 0
           dim = @dim
@@ -261,7 +262,7 @@ module Querious
       getter metric : Metric
       getter dimension : Int32?
 
-      @mutex = Mutex.new(:reentrant)
+      @mutex = Sync::RWLock.new
       @dim : Int32 = 0
       @trained : Bool = false
       @mins : Array(Float32)
@@ -287,7 +288,7 @@ module Querious
       end
 
       def size : Int32
-        @mutex.synchronize { @ids.size }
+        @mutex.read { @ids.size }
       end
 
       def empty? : Bool
@@ -295,16 +296,16 @@ module Querious
       end
 
       def trained? : Bool
-        @mutex.synchronize { @trained }
+        @mutex.read { @trained }
       end
 
       def contains?(id : Int64) : Bool
-        @mutex.synchronize { @id_to_slot.has_key?(id) }
+        @mutex.read { @id_to_slot.has_key?(id) }
       end
 
       # Quantized vector payload footprint in bytes (`size * dim` bytes vs `size * dim * 4` for Float32).
       def memory_bytes : Int64
-        @mutex.synchronize { @ids.size.to_i64 * @dim.to_i64 }
+        @mutex.read { @ids.size.to_i64 * @dim.to_i64 }
       end
 
       # Calibrates per-dimension `[min, max]` quantization parameters from `vectors`
@@ -318,7 +319,7 @@ module Querious
           Vector.validate_finite!(v)
         end
 
-        @mutex.synchronize do
+        @mutex.write do
           train_unlocked(vectors)
         end
       end
@@ -329,7 +330,7 @@ module Querious
         raise ArgumentError.new("Cannot insert an empty vector into ScalarQuantizedIndex") if src_len == 0
         Vector.validate_finite!(src_ptr, src_len)
 
-        @mutex.synchronize do
+        @mutex.write do
           if @dim == 0
             @dim = src_len
             @dimension = src_len
@@ -369,7 +370,7 @@ module Querious
       end
 
       def delete(id : Int64) : Bool
-        @mutex.synchronize do
+        @mutex.write do
           slot = @id_to_slot.delete(id)
           return false unless slot
           last = @ids.size - 1
@@ -401,43 +402,56 @@ module Querious
         return [] of {Int64, Float64} if k <= 0
         Vector.validate_finite!(query.to_unsafe, query.size)
 
-        @mutex.synchronize do
-          n = @ids.size
-          return [] of {Int64, Float64} if n == 0
-          dim = @dim
-          unless query.size == dim
-            raise ArgumentError.new("Query dimension mismatch: expected #{dim}, got #{query.size}")
-          end
-
-          # Auto-calibrate quantizer lazily on first search if `train` wasn't called explicitly
-          unless @trained
-            train_unlocked(@staging_vecs, already_normalized: true)
-          end
-
-          q_arr = Array(Float32).new(dim, 0.0_f32)
-          if @metric.cosine?
-            copy_normalized(query.to_unsafe, q_arr.to_unsafe, dim)
-          else
-            q_arr.to_unsafe.copy_from(query.to_unsafe, dim)
-          end
-          qptr = q_arr.to_unsafe
-          mins_ptr = @mins.to_unsafe
-          scales_ptr = @scales.to_unsafe
-          qbuf = @q_buf
-          ids_ptr = @ids.to_unsafe
-
-          collector = TopKCollector.new(Math.min(k, n))
-          i = 0
-          while i < n
-            id = ids_ptr[i]
-            if yield id
-              d = asymmetric_distance(qptr, qbuf + i.to_i64 * dim, mins_ptr, scales_ptr, dim)
-              collector.consider(id, d)
+        loop do
+          needs_train = false
+          result = @mutex.read do
+            n = @ids.size
+            return [] of {Int64, Float64} if n == 0
+            dim = @dim
+            unless query.size == dim
+              raise ArgumentError.new("Query dimension mismatch: expected #{dim}, got #{query.size}")
             end
-            i += 1
-          end
 
-          collector.finish
+            # Auto-calibrate quantizer lazily on first search if `train` wasn't called explicitly
+            unless @trained
+              needs_train = true
+              next nil
+            end
+
+            q_arr = Array(Float32).new(dim, 0.0_f32)
+            if @metric.cosine?
+              copy_normalized(query.to_unsafe, q_arr.to_unsafe, dim)
+            else
+              q_arr.to_unsafe.copy_from(query.to_unsafe, dim)
+            end
+            qptr = q_arr.to_unsafe
+            mins_ptr = @mins.to_unsafe
+            scales_ptr = @scales.to_unsafe
+            qbuf = @q_buf
+            ids_ptr = @ids.to_unsafe
+
+            collector = TopKCollector.new(Math.min(k, n))
+            i = 0
+            while i < n
+              id = ids_ptr[i]
+              if yield id
+                d = asymmetric_distance(qptr, qbuf + i.to_i64 * dim, mins_ptr, scales_ptr, dim)
+                collector.consider(id, d)
+              end
+              i += 1
+            end
+
+            collector.finish
+          end
+          return result if result
+
+          if needs_train
+            @mutex.write do
+              if !@trained && !@staging_vecs.empty?
+                train_unlocked(@staging_vecs, already_normalized: true)
+              end
+            end
+          end
         end
       end
 
@@ -600,7 +614,7 @@ module Querious
       getter max_kmeans_iters : Int32
       getter dimension : Int32?
 
-      @mutex = Mutex.new(:reentrant)
+      @mutex = Sync::RWLock.new
       @dim : Int32 = 0
       @rng : Random::PCG32
       @trained : Bool = false
@@ -639,7 +653,7 @@ module Querious
       end
 
       def size : Int32
-        @mutex.synchronize { @live_count }
+        @mutex.read { @live_count }
       end
 
       def empty? : Bool
@@ -647,11 +661,11 @@ module Querious
       end
 
       def trained? : Bool
-        @mutex.synchronize { @trained }
+        @mutex.read { @trained }
       end
 
       def contains?(id : Int64) : Bool
-        @mutex.synchronize { @id_to_slot.has_key?(id) }
+        @mutex.read { @id_to_slot.has_key?(id) }
       end
 
       # Trains `min(nlist, vectors.size)` Voronoi centroids via k-means++ seeding
@@ -665,7 +679,7 @@ module Querious
           Vector.validate_finite!(v)
         end
 
-        @mutex.synchronize do
+        @mutex.write do
           if @dim == 0
             @dim = first_dim
             @dimension = first_dim
@@ -697,7 +711,7 @@ module Querious
         raise ArgumentError.new("Cannot insert an empty vector into IvfFlatIndex") if src_len == 0
         Vector.validate_finite!(src_ptr, src_len)
 
-        @mutex.synchronize do
+        @mutex.write do
           if @dim == 0
             @dim = src_len
             @dimension = src_len
@@ -735,7 +749,7 @@ module Querious
       end
 
       def delete(id : Int64) : Bool
-        @mutex.synchronize do
+        @mutex.write do
           slot = @id_to_slot.delete(id)
           return false unless slot
           unless @deleted[slot]
@@ -763,29 +777,34 @@ module Querious
         return [] of {Int64, Float64} if k <= 0
         Vector.validate_finite!(query.to_unsafe, query.size)
 
-        @mutex.synchronize do
-          return [] of {Int64, Float64} if @live_count == 0
-          dim = @dim
-          unless query.size == dim
-            raise ArgumentError.new("Query dimension mismatch: expected #{dim}, got #{query.size}")
-          end
+        loop do
+          needs_train = false
+          result = @mutex.read do
+            return [] of {Int64, Float64} if @live_count == 0
+            dim = @dim
+            unless query.size == dim
+              raise ArgumentError.new("Query dimension mismatch: expected #{dim}, got #{query.size}")
+            end
 
-          q_arr = Array(Float32).new(dim, 0.0_f32)
-          if @metric.cosine?
-            copy_normalized(query.to_unsafe, q_arr.to_unsafe, dim)
-          else
-            q_arr.to_unsafe.copy_from(query.to_unsafe, dim)
-          end
-          qptr = q_arr.to_unsafe
-          ids_ptr = @ids.to_unsafe
-          del_ptr = @deleted.to_unsafe
-          vbuf = @vec_buf
+            # If not yet explicitly trained and we have enough vectors, release read lock and train under write lock
+            if !@trained && @live_count >= @nlist
+              needs_train = true
+              next nil
+            end
 
-          # If not yet explicitly trained, auto-train once we have enough vectors or scan directly
-          if !@trained
-            if @live_count >= @nlist
-              train_from_live_unlocked
+            q_arr = Array(Float32).new(dim, 0.0_f32)
+            if @metric.cosine?
+              copy_normalized(query.to_unsafe, q_arr.to_unsafe, dim)
             else
+              q_arr.to_unsafe.copy_from(query.to_unsafe, dim)
+            end
+            qptr = q_arr.to_unsafe
+            ids_ptr = @ids.to_unsafe
+            del_ptr = @deleted.to_unsafe
+            vbuf = @vec_buf
+
+            # If not yet explicitly trained and fewer than nlist vectors, scan directly
+            if !@trained
               collector = TopKCollector.new(Math.min(k, @live_count))
               @ids.size.times do |slot|
                 next if del_ptr[slot]
@@ -793,37 +812,46 @@ module Querious
                 next unless yield id
                 collector.consider(id, metric_distance_ptrs(qptr, vbuf + slot.to_i64 * dim, dim))
               end
-              return collector.finish
+              next collector.finish
+            end
+
+            eff_probe = Math.min(nprobe || @nprobe, @centroids_count)
+            # Find top-`eff_probe` nearest centroids to `qptr`
+            cptr = @centroids.to_unsafe
+            cdists = Array({Int32, Float64}).new(@centroids_count) do |c|
+              {c, centroid_distance_ptrs(qptr, cptr + c.to_i64 * dim, dim)}
+            end
+            cdists.sort_by!(&.[1])
+
+            collector = TopKCollector.new(Math.min(k, @live_count))
+            eff_probe.times do |pi|
+              cid = cdists[pi][0]
+              list = @lists[cid]
+              lptr = list.to_unsafe
+              lcnt = list.size
+              i = 0
+              while i < lcnt
+                slot = lptr[i]
+                i += 1
+                next if del_ptr[slot]
+                id = ids_ptr[slot]
+                next unless yield id
+                d = metric_distance_ptrs(qptr, vbuf + slot.to_i64 * dim, dim)
+                collector.consider(id, d)
+              end
+            end
+
+            collector.finish
+          end
+          return result if result
+
+          if needs_train
+            @mutex.write do
+              if !@trained && @live_count >= @nlist
+                train_from_live_unlocked
+              end
             end
           end
-
-          eff_probe = Math.min(nprobe || @nprobe, @centroids_count)
-          # Find top-`eff_probe` nearest centroids to `qptr`
-          cptr = @centroids.to_unsafe
-          cdists = Array({Int32, Float64}).new(@centroids_count) do |c|
-            {c, centroid_distance_ptrs(qptr, cptr + c.to_i64 * dim, dim)}
-          end
-          cdists.sort_by!(&.[1])
-
-          collector = TopKCollector.new(Math.min(k, @live_count))
-          eff_probe.times do |pi|
-            cid = cdists[pi][0]
-            list = @lists[cid]
-            lptr = list.to_unsafe
-            lcnt = list.size
-            i = 0
-            while i < lcnt
-              slot = lptr[i]
-              i += 1
-              next if del_ptr[slot]
-              id = ids_ptr[slot]
-              next unless yield id
-              d = metric_distance_ptrs(qptr, vbuf + slot.to_i64 * dim, dim)
-              collector.consider(id, d)
-            end
-          end
-
-          collector.finish
         end
       end
 
