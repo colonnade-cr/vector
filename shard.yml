@@ -16,3 +16,6 @@ dependencies:
   querious-engine:
     github: querious-cr/engine
     branch: main
+  vector-index:
+    github: algo-cr/vector-index
+    branch: main

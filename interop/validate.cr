@@ -747,7 +747,7 @@ module VectorOracleValidator
         # 3c. CRC32 corruption detection
         corrupted = bytes.dup
         corrupted[corrupted.size // 2] ^= 0x5A_u8
-        assert_raises(Querious::Error, "CRC32 tamper check #{metric}") do
+        assert_raises(Querious::Vector::Error, "CRC32 tamper check #{metric}") do
           Querious::Vector::HnswIndex.from_bytes(corrupted)
         end
       end

@@ -735,7 +735,7 @@ describe Querious::Vector do
 
       # CRC32 tamper detection
       raw[raw.size // 2] ^= 0xFF_u8
-      expect_raises(Querious::Error, /CRC32/) do
+      expect_raises(Querious::Vector::Error, /CRC32/) do
         Querious::Vector::HnswIndex.from_bytes(raw)
       end
     end
