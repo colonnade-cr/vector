@@ -1,141 +1,141 @@
 require "querious-engine"
-require "vector-index"
+require "vector-distance"
 
 module Querious
   module Vector
-    # Core types and quantization utilities delegated to `::VectorIndex`.
-    alias Error = ::VectorIndex::Error
-    alias Metric = ::VectorIndex::Metric
-    alias VectorSlice = ::VectorIndex::VectorSlice
-    alias ScalarQuantizer = ::VectorIndex::ScalarQuantizer
-    alias ProductQuantizer = ::VectorIndex::ProductQuantizer
+    # Core types and quantization utilities delegated to `::VectorDistance`.
+    alias Error = ::VectorDistance::Error
+    alias Metric = ::VectorDistance::Metric
+    alias VectorSlice = ::VectorDistance::VectorSlice
+    alias ScalarQuantizer = ::VectorDistance::ScalarQuantizer
+    alias ProductQuantizer = ::VectorDistance::ProductQuantizer
 
     # ------------------------------------------------------------------
-    # Distance kernels, validation, quantization & parsing delegated to `::VectorIndex`
+    # Distance kernels, validation, quantization & parsing delegated to `::VectorDistance`
     # ------------------------------------------------------------------
 
     @[AlwaysInline]
     def self.validate_finite!(ptr : Pointer(Float32), n : Int32) : Nil
-      ::VectorIndex.validate_finite!(ptr, n)
+      ::VectorDistance.validate_finite!(ptr, n)
     end
 
     @[AlwaysInline]
     def self.validate_finite!(ptr : Pointer(Float64), n : Int32) : Nil
-      ::VectorIndex.validate_finite!(ptr, n)
+      ::VectorDistance.validate_finite!(ptr, n)
     end
 
     def self.validate_finite!(vec : Array(Float32) | Slice(Float32)) : Nil
-      ::VectorIndex.validate_finite!(vec)
+      ::VectorDistance.validate_finite!(vec)
     end
 
     def self.validate_finite!(vec : Array(Float64) | Slice(Float64)) : Nil
-      ::VectorIndex.validate_finite!(vec)
+      ::VectorDistance.validate_finite!(vec)
     end
 
     @[AlwaysInline]
     def self.dot_product_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
-      ::VectorIndex.dot_product_f32_ptr(pa, pb, n)
+      ::VectorDistance.dot_product_f32_ptr(pa, pb, n)
     end
 
     @[AlwaysInline]
     def self.l2_squared_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
-      ::VectorIndex.l2_squared_f32_ptr(pa, pb, n)
+      ::VectorDistance.l2_squared_f32_ptr(pa, pb, n)
     end
 
     @[AlwaysInline]
     def self.l1_distance_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
-      ::VectorIndex.l1_distance_f32_ptr(pa, pb, n)
+      ::VectorDistance.l1_distance_f32_ptr(pa, pb, n)
     end
 
     @[AlwaysInline]
     def self.hamming_distance_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
-      ::VectorIndex.hamming_distance_f32_ptr(pa, pb, n)
+      ::VectorDistance.hamming_distance_f32_ptr(pa, pb, n)
     end
 
     @[AlwaysInline]
     def self.chebyshev_distance_f32_ptr(pa : Pointer(Float32), pb : Pointer(Float32), n : Int32) : Float32
-      ::VectorIndex.chebyshev_distance_f32_ptr(pa, pb, n)
+      ::VectorDistance.chebyshev_distance_f32_ptr(pa, pb, n)
     end
 
     @[AlwaysInline]
     def self.norm_f32_ptr(pa : Pointer(Float32), n : Int32) : Float64
-      ::VectorIndex.norm_f32_ptr(pa, n)
+      ::VectorDistance.norm_f32_ptr(pa, n)
     end
 
     def self.dot_product(a, b) : Float64
-      ::VectorIndex.dot_product(a, b)
+      ::VectorDistance.dot_product(a, b)
     end
 
     def self.inner_product(a, b) : Float64
-      ::VectorIndex.inner_product(a, b)
+      ::VectorDistance.inner_product(a, b)
     end
 
     def self.l2_squared(a, b) : Float64
-      ::VectorIndex.l2_squared(a, b)
+      ::VectorDistance.l2_squared(a, b)
     end
 
     def self.l2_distance(a, b) : Float64
-      ::VectorIndex.l2_distance(a, b)
+      ::VectorDistance.l2_distance(a, b)
     end
 
     def self.l1_distance(a, b) : Float64
-      ::VectorIndex.l1_distance(a, b)
+      ::VectorDistance.l1_distance(a, b)
     end
 
     def self.manhattan_distance(a, b) : Float64
-      ::VectorIndex.manhattan_distance(a, b)
+      ::VectorDistance.manhattan_distance(a, b)
     end
 
     def self.cosine_distance(a, b) : Float64
-      ::VectorIndex.cosine_distance(a, b)
+      ::VectorDistance.cosine_distance(a, b)
     end
 
     def self.norm(a) : Float64
-      ::VectorIndex.norm(a)
+      ::VectorDistance.norm(a)
     end
 
     def self.normalize(a) : Array(Float32)
-      ::VectorIndex.normalize(a)
+      ::VectorDistance.normalize(a)
     end
 
     def self.hamming_distance(a, b) : Float64
-      ::VectorIndex.hamming_distance(a, b)
+      ::VectorDistance.hamming_distance(a, b)
     end
 
     def self.chebyshev_distance(a, b) : Float64
-      ::VectorIndex.chebyshev_distance(a, b)
+      ::VectorDistance.chebyshev_distance(a, b)
     end
 
     def self.distance(metric : Metric, a, b) : Float64
-      ::VectorIndex.distance(metric, a, b)
+      ::VectorDistance.distance(metric, a, b)
     end
 
     def self.parse_vector_f64(bytes : Bytes) : Array(Float64)
-      ::VectorIndex.parse_vector_f64(bytes)
+      ::VectorDistance.parse_vector_f64(bytes)
     end
 
     def self.parse_vector_f64(str : String) : Array(Float64)
-      ::VectorIndex.parse_vector_f64(str)
+      ::VectorDistance.parse_vector_f64(str)
     end
 
     def self.parse_vector_f32(bytes : Bytes) : Array(Float32)
-      ::VectorIndex.parse_vector_f32(bytes)
+      ::VectorDistance.parse_vector_f32(bytes)
     end
 
     def self.parse_vector_f32(str : String) : Array(Float32)
-      ::VectorIndex.parse_vector_f32(str)
+      ::VectorDistance.parse_vector_f32(str)
     end
 
     def self.quantize_binary(vec : Array(Float32) | Slice(Float32), threshold : Float32 = 0.0_f32) : Array(UInt64)
-      ::VectorIndex.quantize_binary(vec, threshold)
+      ::VectorDistance.quantize_binary(vec, threshold)
     end
 
     def self.binary_hamming_distance(a : Slice(UInt64) | Array(UInt64), b : Slice(UInt64) | Array(UInt64)) : Int32
-      ::VectorIndex.binary_hamming_distance(a, b)
+      ::VectorDistance.binary_hamming_distance(a, b)
     end
 
     def self.binary_cosine_distance(hamming_dist : Int32, dim : Int32) : Float64
-      ::VectorIndex.binary_cosine_distance(hamming_dist, dim)
+      ::VectorDistance.binary_cosine_distance(hamming_dist, dim)
     end
 
     # ------------------------------------------------------------------

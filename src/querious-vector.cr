@@ -1,5 +1,7 @@
 require "querious-engine"
-require "vector-index"
+require "vector-distance"
+require "hnsw"
+require "ivf"
 require "./querious/vector/distance"
 require "./querious/vector/hnsw"
 require "./querious/vector/indexes"

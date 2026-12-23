@@ -1,11 +1,11 @@
 require "querious-engine"
-require "vector-index"
+require "hnsw"
 require "./distance"
 
 module Querious
   module Vector
-    # Multi-layer HNSW approximate nearest-neighbor index delegated to `::VectorIndex::HnswIndex`.
-    alias HnswIndex = ::VectorIndex::HnswIndex
+    # Multi-layer HNSW approximate nearest-neighbor index delegated to `::Hnsw::Index`.
+    alias HnswIndex = ::Hnsw::Index
 
     # `TableProvider` wrapping an `HnswIndex` + query vector + `k` (with optional
     # predicate `filter` and string metadata columns), exposing HNSW nearest-neighbor
