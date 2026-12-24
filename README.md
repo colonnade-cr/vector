@@ -1,13 +1,30 @@
 # querious-vector
 
-Vector similarity kernels, pure-Crystal multi-layer HNSW approximate nearest-neighbor index, and vectorized SQL UDFs for Querious—playing a role analogous to Rust's `lance-index` / `usearch` / `pgvector` extensions in the Apache DataFusion ecosystem.
+Vector similarity kernels, quantization utilities, pure-Crystal ANN indexes (HNSW, Flat, SQ8, IVF-Flat, IVF-PQ), SQL-queryable `VectorSearchTable`, and vectorized SQL UDFs for [Querious](https://github.com/querious-cr/querious)—playing a role analogous to Rust's `lance-index` / `usearch` / `pgvector` extensions in the Apache DataFusion ecosystem.
 
 ## Features
 
-- **Distance & similarity kernels:** High-throughput Cosine, L2 (Euclidean), Dot Product, and L1 (Manhattan) distance kernels over `Float32`/`Float64` slices and `VectorColumnReader` columnar arrays.
-- **Multi-layer `HnswIndex`:** Thread-safe pure-Crystal Hierarchical Navigable Small World graph index with `add`, `delete`, filtered `search`, and compact binary serialization (`from_bytes`).
-- **SQL-queryable `VectorSearchTable`:** Exposes top-K HNSW nearest-neighbor searches (with optional metadata columns and predicate filters) directly as a Querious `TableProvider` / `VectorSearchExec`.
-- **Vectorized SQL UDFs:** `Session#register_vector_functions` registers `cosine_distance`, `l2_distance`, `dot_product`, `l1_distance`, `vector_norm`, and `vector_dims`.
+- **Distance & similarity kernels:** High-throughput Cosine, L2 (Euclidean), Dot Product / Inner Product, L1 (Manhattan), Hamming, and Chebyshev distance kernels over `Float32`/`Float64` slices and `VectorColumnReader` Arrow columnar arrays.
+- **Quantization:** `ScalarQuantizer` (SQ8), `ProductQuantizer` (PQ), and binary quantization (`quantize_binary`, `binary_hamming_distance`, `binary_cosine_distance`).
+- **ANN & exact vector indexes:**
+  - `HnswIndex` — thread-safe multi-layer Hierarchical Navigable Small World graph index with `add`, `delete`, `compact!`, predicate-filtered `search`, and binary persistence (`save` / `load` / `from_bytes`).
+  - `FlatIndex` — exact brute-force nearest-neighbor search.
+  - `ScalarQuantizedIndex` (`Sq8Index`) — 8-bit scalar-quantized index for ~4× memory compression.
+  - `IvfFlatIndex` — Inverted File (k-means Voronoi) index with configurable `nlist` / `nprobe`.
+  - `IvfPqIndex` — Inverted File with Product Quantization for large-scale compressed ANN search.
+- **SQL-queryable `VectorSearchTable`:** Exposes top-K `HnswIndex` nearest-neighbor searches (with optional metadata columns and predicate filters) directly as a Querious `TableProvider` / `VectorSearchExec`.
+- **Arrow columnar helpers:** `VectorColumnReader`, `Vector.extract_vector`, `Vector.float32_list_array`, and `Vector.float64_list_array` for zero-copy `Arrow::ListArray` and JSON-string vector columns.
+- **Vectorized SQL UDFs:** `Session#register_vector_functions` registers `cosine_distance`, `l2_distance`, `dot_product`, `l1_distance`, `hamming_distance`, `chebyshev_distance`, `vector_normalize`, `vector_norm`, and `vector_dims`.
+
+## Architecture / Built On
+
+`querious-vector` integrates three standalone vector algorithm shards into Querious:
+
+- [`algo-cr/vector-distance`](https://github.com/algo-cr/vector-distance) — distance/similarity kernels, `Metric`, `VectorSlice`, `ScalarQuantizer`, `ProductQuantizer`, and binary quantization
+- [`algo-cr/hnsw`](https://github.com/algo-cr/hnsw) — `HnswIndex` (`::Hnsw::Index`)
+- [`algo-cr/ivf`](https://github.com/algo-cr/ivf) — `FlatIndex`, `ScalarQuantizedIndex` / `Sq8Index`, `IvfFlatIndex`, and `IvfPqIndex`
+
+On top of those upstream shards, `querious-vector` provides Querious/Arrow adapters: `VectorColumnReader`, Arrow `ListArray` builders, the SQL-queryable `VectorSearchTable` / `VectorSearchExec` operator, and the 9 vectorized SQL UDFs registered via `Session#register_vector_functions`.
 
 ## Installation
 
@@ -27,7 +44,7 @@ No external native libraries beyond `querious-engine` prerequisites are required
 ```crystal
 require "querious-vector"
 
-index = Querious::Vector::HnswIndex.new
+index = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::Cosine)
 index.add(1_i64, [1.0_f32, 0.0_f32, 0.0_f32])
 index.add(2_i64, [0.9_f32, 0.1_f32, 0.0_f32])
 index.add(3_i64, [0.0_f32, 1.0_f32, 0.0_f32])
@@ -35,9 +52,19 @@ index.add(3_i64, [0.0_f32, 1.0_f32, 0.0_f32])
 hits = index.search([1.0_f32, 0.05_f32, 0.0_f32], k: 2)
 puts hits # => [{1_i64, ...}, {2_i64, ...}]
 
+# IVF-Flat / SQ8 / Flat indexes are also available under Querious::Vector
+sq8 = Querious::Vector::ScalarQuantizedIndex.new(metric: Querious::Vector::Metric::Cosine)
+sq8.add(1_i64, [1.0_f32, 0.0_f32, 0.0_f32])
+
 session = Querious::Session.new
 session.register_vector_functions
-session.register_table("nearest", Querious::Vector::VectorSearchTable.new(index, [1.0_f32, 0.0_f32, 0.0_f32], k: 2))
+session.register_table(
+  "nearest",
+  Querious::Vector::VectorSearchTable.new(index, [1.0_f32, 0.0_f32, 0.0_f32], k: 2)
+)
+
+batches = session.collect(session.sql("SELECT doc_id, distance FROM nearest ORDER BY distance"))
+batches.each(&.release)
 ```
 
 ## Testing & Benchmarking
@@ -47,3 +74,7 @@ crystal spec
 crystal spec -Dexecution_context
 crystal run --release -Dexecution_context bench/benchmark.cr
 ```
+
+## License
+
+MIT

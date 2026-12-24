@@ -12,6 +12,16 @@ module Querious
     # results directly as a SQL-queryable / joinable table.
     #
     # Default schema: `(doc_id: Int64, distance: Float64[, meta_col: Utf8View?, ...])`.
+    #
+    # ```
+    # table = Querious::Vector::VectorSearchTable.new(
+    #   index,
+    #   [1.0_f32, 0.0_f32, 0.0_f32],
+    #   k: 10,
+    #   metadata: {"title" => {1_i64 => "Intro to Querious"}},
+    # )
+    # session.register_table("nearest", table)
+    # ```
     class VectorSearchTable
       include TableProvider
 

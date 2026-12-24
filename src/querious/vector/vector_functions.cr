@@ -8,12 +8,22 @@ module Querious
     # - `l2_distance(vec_a, vec_b)` -> `Float64`
     # - `dot_product(vec_a, vec_b)` -> `Float64`
     # - `l1_distance(vec_a, vec_b)` -> `Float64`
+    # - `hamming_distance(vec_a, vec_b)` -> `Float64`
+    # - `chebyshev_distance(vec_a, vec_b)` -> `Float64`
+    # - `vector_normalize(vec)` -> `List(Float32)`
     # - `vector_norm(vec)` -> `Float64`
     # - `vector_dims(vec)` -> `Int64`
     #
     # Every function accepts `Arrow::ListArray` (`Float32` / `Float64` / `Int32` / `Int64`),
     # JSON/bracket string-encoded vectors in `Arrow::Utf8ViewArray`, and broadcast
     # `Arrow::ConstantArray` literals.
+    #
+    # ```
+    # session = Querious::Session.new
+    # Querious::Vector.register_all(session)
+    # batches = session.collect(session.sql("SELECT l2_distance('[0, 0]', '[3, 4]')"))
+    # batches.each(&.release)
+    # ```
     def self.register_all(session : Session) : Nil
       register_binary_metric(session, "cosine_distance") do |a, b|
         Vector.cosine_distance(a, b)
