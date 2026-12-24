@@ -25,18 +25,29 @@ module Querious
     class VectorSearchTable
       include TableProvider
 
+      # Underlying HNSW index searched on scan.
       getter index : HnswIndex
+      # Query vector used for nearest-neighbor search.
       getter query : Array(Float32)
+      # Maximum number of nearest neighbors to return.
       getter k : Int32
+      # Optional HNSW search expansion factor (`efSearch`) override.
       getter ef : Int32?
+      # Output column name for document IDs (default `"doc_id"`).
       getter id_column : String
+      # Output column name for computed distances (default `"distance"`).
       getter distance_column : String
+      # Arrow output schema for this table.
       getter schema : Arrow::Schema
+      # Optional document-ID predicate filter applied during HNSW traversal.
       getter filter : Proc(Int64, Bool)?
 
       @metadata_names : Array(String)
       @metadata_maps : Array(Hash(Int64, String))
 
+      # Creates a SQL-queryable table provider executing a top-`k` search against `index`
+      # for `query`, optionally enriching results with string `metadata` lookup columns
+      # and filtering candidate IDs via `filter`.
       def initialize(
         @index : HnswIndex,
         query : Array(Float32) | Slice(Float32),
@@ -68,10 +79,12 @@ module Querious
         @schema = Arrow::Schema.new(fields)
       end
 
+      # Returns `Boundedness::Bounded` because a top-`k` search produces a finite result set.
       def boundedness : Boundedness
         Boundedness::Bounded
       end
 
+      # Plans a physical `VectorSearchExec` scan with optional column `projection` and row limit `fetch`.
       def scan(
         projection : Array(Int32)?,
         filters : Array(LogicalExpr),
@@ -92,8 +105,11 @@ module Querious
 
       # Physical execution plan for `VectorSearchTable`.
       class VectorSearchExec < ExecutionPlan
+        # Projected output Arrow schema produced by this execution plan.
         getter schema : Arrow::Schema
+        # Optional column projection indices applied to the full table schema.
         getter projection : Array(Int32)?
+        # Optional pushed-down row limit applied alongside `k`.
         getter fetch : Int64?
 
         @index : HnswIndex
@@ -104,6 +120,7 @@ module Querious
         @metadata_maps : Array(Hash(Int64, String))
         @filter : Proc(Int64, Bool)?
 
+        # Creates a physical scan plan for executing the HNSW top-`k` search.
         def initialize(
           @index : HnswIndex,
           @query : Array(Float32),
@@ -122,14 +139,17 @@ module Querious
                     end
         end
 
+        # Returns `Boundedness::Bounded`.
         def boundedness : Boundedness
           Boundedness::Bounded
         end
 
+        # Returns an empty array because `VectorSearchExec` is a leaf scan operator.
         def children : Array(ExecutionPlan)
           [] of ExecutionPlan
         end
 
+        # Executes partition `0` and returns a `RecordBatchStream` emitting the top-`k` matches.
         def execute(partition : Int32, context : TaskContext) : RecordBatchStream
           unless partition == 0
             raise ArgumentError.new("VectorSearchExec only has 1 partition, got #{partition}")
@@ -150,6 +170,7 @@ module Querious
           )
         end
 
+        # Writes a human-readable `EXPLAIN` description of this vector scan to `io`.
         def describe(io : IO, indent : Int32 = 0) : Nil
           parts = ["VectorSearchExec: k=#{@k} metric=#{@index.metric}"]
           parts << "filtered=true" if @filter
