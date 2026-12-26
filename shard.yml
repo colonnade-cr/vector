@@ -18,10 +18,10 @@ dependencies:
     branch: main
   vector-distance:
     github: algo-cr/vector-distance
-    branch: main
+    version: ~> 1.0.0
   hnsw:
     github: algo-cr/hnsw
-    branch: main
+    version: ~> 1.0.0
   ivf:
     github: algo-cr/ivf
-    branch: main
+    version: ~> 1.0.0
