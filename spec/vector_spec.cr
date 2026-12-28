@@ -26,11 +26,11 @@ end
 private def brute_force_top_k(
   vectors : Array(Array(Float32)),
   query : Array(Float32),
-  metric : Querious::Vector::Metric,
+  metric : Colonnade::Vector::Metric,
   k : Int32,
 ) : Array({Int64, Float64})
   scored = Array({Int64, Float64}).new(vectors.size) do |i|
-    {i.to_i64, Querious::Vector.distance(metric, query, vectors[i])}
+    {i.to_i64, Colonnade::Vector.distance(metric, query, vectors[i])}
   end
   scored.sort! do |a, b|
     cmp = (a[1] <=> b[1]) || 0
@@ -39,7 +39,7 @@ private def brute_force_top_k(
   scored.first(k)
 end
 
-describe Querious::Vector do
+describe Colonnade::Vector do
   describe "distance kernels" do
     it "computes exact dot_product, l2_squared, l2_distance, l1_distance, cosine_distance, norm, and normalize on Float32 and Float64" do
       # Length 7 exercises both the 4x unrolled loop and the scalar tail.
@@ -60,28 +60,28 @@ describe Querious::Vector do
       s_a64 = Slice.new(a64.to_unsafe, a64.size)
       s_b64 = Slice.new(b64.to_unsafe, b64.size)
 
-      Querious::Vector.dot_product(s_a32, s_b32).should be_close(expected_dot, 1e-6)
-      Querious::Vector.dot_product(s_a64, s_b64).should be_close(expected_dot, 1e-12)
-      Querious::Vector.dot_product(s_a32, s_b64).should be_close(expected_dot, 1e-6)
+      Colonnade::Vector.dot_product(s_a32, s_b32).should be_close(expected_dot, 1e-6)
+      Colonnade::Vector.dot_product(s_a64, s_b64).should be_close(expected_dot, 1e-12)
+      Colonnade::Vector.dot_product(s_a32, s_b64).should be_close(expected_dot, 1e-6)
 
-      Querious::Vector.l2_squared(s_a32, s_b32).should be_close(expected_l2_sq, 1e-6)
-      Querious::Vector.l2_squared(s_a64, s_b64).should be_close(expected_l2_sq, 1e-12)
-      Querious::Vector.l2_distance(s_a32, s_b32).should be_close(Math.sqrt(expected_l2_sq), 1e-6)
-      Querious::Vector.l2_distance(s_a64, s_b64).should be_close(Math.sqrt(expected_l2_sq), 1e-12)
+      Colonnade::Vector.l2_squared(s_a32, s_b32).should be_close(expected_l2_sq, 1e-6)
+      Colonnade::Vector.l2_squared(s_a64, s_b64).should be_close(expected_l2_sq, 1e-12)
+      Colonnade::Vector.l2_distance(s_a32, s_b32).should be_close(Math.sqrt(expected_l2_sq), 1e-6)
+      Colonnade::Vector.l2_distance(s_a64, s_b64).should be_close(Math.sqrt(expected_l2_sq), 1e-12)
 
-      Querious::Vector.l1_distance(s_a32, s_b32).should be_close(expected_l1, 1e-6)
-      Querious::Vector.l1_distance(s_a64, s_b64).should be_close(expected_l1, 1e-12)
+      Colonnade::Vector.l1_distance(s_a32, s_b32).should be_close(expected_l1, 1e-6)
+      Colonnade::Vector.l1_distance(s_a64, s_b64).should be_close(expected_l1, 1e-12)
 
-      Querious::Vector.cosine_distance(s_a32, s_b32).should be_close(expected_cos_dist, 1e-6)
-      Querious::Vector.cosine_distance(s_a64, s_b64).should be_close(expected_cos_dist, 1e-12)
+      Colonnade::Vector.cosine_distance(s_a32, s_b32).should be_close(expected_cos_dist, 1e-6)
+      Colonnade::Vector.cosine_distance(s_a64, s_b64).should be_close(expected_cos_dist, 1e-12)
 
-      Querious::Vector.norm(s_a32).should be_close(expected_norm_a, 1e-6)
-      Querious::Vector.norm(s_a64).should be_close(expected_norm_a, 1e-12)
+      Colonnade::Vector.norm(s_a32).should be_close(expected_norm_a, 1e-6)
+      Colonnade::Vector.norm(s_a64).should be_close(expected_norm_a, 1e-12)
 
-      unit = Querious::Vector.normalize(s_a32)
+      unit = Colonnade::Vector.normalize(s_a32)
       unit.size.should eq(a32.size)
-      Querious::Vector.norm(unit).should be_close(1.0, 1e-6)
-      Querious::Vector.cosine_distance(unit, a32).should be_close(0.0, 1e-6)
+      Colonnade::Vector.norm(unit).should be_close(1.0, 1e-6)
+      Colonnade::Vector.cosine_distance(unit, a32).should be_close(0.0, 1e-6)
     end
 
     it "handles identical, orthogonal, opposite, empty, and zero vectors cleanly" do
@@ -91,42 +91,42 @@ describe Querious::Vector do
       zero = [0.0_f32, 0.0_f32, 0.0_f32]
       empty = [] of Float32
 
-      Querious::Vector.cosine_distance(x, x).should be_close(0.0, 1e-12)
-      Querious::Vector.cosine_distance(x, y).should be_close(1.0, 1e-12)
-      Querious::Vector.cosine_distance(x, neg_x).should be_close(2.0, 1e-12)
-      Querious::Vector.cosine_distance(x, zero).should eq(1.0)
-      Querious::Vector.cosine_distance(empty, empty).should eq(1.0)
-      Querious::Vector.l2_distance(empty, empty).should eq(0.0)
-      Querious::Vector.l1_distance(empty, empty).should eq(0.0)
-      Querious::Vector.dot_product(empty, empty).should eq(0.0)
-      Querious::Vector.norm(empty).should eq(0.0)
-      Querious::Vector.normalize(zero).should eq([0.0_f32, 0.0_f32, 0.0_f32])
+      Colonnade::Vector.cosine_distance(x, x).should be_close(0.0, 1e-12)
+      Colonnade::Vector.cosine_distance(x, y).should be_close(1.0, 1e-12)
+      Colonnade::Vector.cosine_distance(x, neg_x).should be_close(2.0, 1e-12)
+      Colonnade::Vector.cosine_distance(x, zero).should eq(1.0)
+      Colonnade::Vector.cosine_distance(empty, empty).should eq(1.0)
+      Colonnade::Vector.l2_distance(empty, empty).should eq(0.0)
+      Colonnade::Vector.l1_distance(empty, empty).should eq(0.0)
+      Colonnade::Vector.dot_product(empty, empty).should eq(0.0)
+      Colonnade::Vector.norm(empty).should eq(0.0)
+      Colonnade::Vector.normalize(zero).should eq([0.0_f32, 0.0_f32, 0.0_f32])
 
       expect_raises(ArgumentError, /dimension mismatch/) do
-        Querious::Vector.cosine_distance([1.0_f32, 2.0_f32], [1.0_f32])
+        Colonnade::Vector.cosine_distance([1.0_f32, 2.0_f32], [1.0_f32])
       end
       expect_raises(ArgumentError, /dimension mismatch/) do
-        Querious::Vector.l2_distance([1.0_f64, 2.0_f64], [1.0_f64, 2.0_f64, 3.0_f64])
+        Colonnade::Vector.l2_distance([1.0_f64, 2.0_f64], [1.0_f64, 2.0_f64, 3.0_f64])
       end
     end
 
     it "parses JSON/bracket vector strings and rejects invalid syntax" do
-      Querious::Vector.parse_vector_f64("[0.1, -2.5, 3e-2]").should eq([0.1, -2.5, 0.03])
-      Querious::Vector.parse_vector_f32("  [ 1, 2.5, -3.0 ]  ").should eq([1.0_f32, 2.5_f32, -3.0_f32])
-      Querious::Vector.parse_vector_f64("[]").should eq([] of Float64)
-      Querious::Vector.parse_vector_f64(" [  ] ").should eq([] of Float64)
+      Colonnade::Vector.parse_vector_f64("[0.1, -2.5, 3e-2]").should eq([0.1, -2.5, 0.03])
+      Colonnade::Vector.parse_vector_f32("  [ 1, 2.5, -3.0 ]  ").should eq([1.0_f32, 2.5_f32, -3.0_f32])
+      Colonnade::Vector.parse_vector_f64("[]").should eq([] of Float64)
+      Colonnade::Vector.parse_vector_f64(" [  ] ").should eq([] of Float64)
 
-      expect_raises(ArgumentError) { Querious::Vector.parse_vector_f64("0.1, 0.2") }
-      expect_raises(ArgumentError) { Querious::Vector.parse_vector_f64("[1.0, ]") }
-      expect_raises(ArgumentError) { Querious::Vector.parse_vector_f64("[1.0, nope]") }
+      expect_raises(ArgumentError) { Colonnade::Vector.parse_vector_f64("0.1, 0.2") }
+      expect_raises(ArgumentError) { Colonnade::Vector.parse_vector_f64("[1.0, ]") }
+      expect_raises(ArgumentError) { Colonnade::Vector.parse_vector_f64("[1.0, nope]") }
     end
   end
 
-  describe Querious::Vector::HnswIndex do
+  describe Colonnade::Vector::HnswIndex do
     it "achieves >95% top-10 recall on 500 clustered/random 32-dim vectors with Cosine metric" do
       vectors = make_clustered_vectors(500, 32, clusters: 12, seed: 101_u64)
-      index = Querious::Vector::HnswIndex.new(
-        metric: Querious::Vector::Metric::Cosine,
+      index = Colonnade::Vector::HnswIndex.new(
+        metric: Colonnade::Vector::Metric::Cosine,
         m: 16,
         ef_construction: 120,
         ef_search: 64,
@@ -142,7 +142,7 @@ describe Querious::Vector do
       total = 0
 
       queries.each do |q|
-        exact = brute_force_top_k(vectors, q, Querious::Vector::Metric::Cosine, 10)
+        exact = brute_force_top_k(vectors, q, Colonnade::Vector::Metric::Cosine, 10)
         approx = index.search(q, 10)
         approx.size.should eq(10)
 
@@ -162,8 +162,8 @@ describe Querious::Vector do
 
     it "achieves >95% top-10 recall on 500 clustered/random 32-dim vectors with L2 metric" do
       vectors = make_clustered_vectors(500, 32, clusters: 10, seed: 202_u64)
-      index = Querious::Vector::HnswIndex.new(
-        metric: Querious::Vector::Metric::L2,
+      index = Colonnade::Vector::HnswIndex.new(
+        metric: Colonnade::Vector::Metric::L2,
         m: 16,
         ef_construction: 120,
         ef_search: 64,
@@ -179,7 +179,7 @@ describe Querious::Vector do
       total = 0
 
       queries.each do |q|
-        exact = brute_force_top_k(vectors, q, Querious::Vector::Metric::L2, 10)
+        exact = brute_force_top_k(vectors, q, Colonnade::Vector::Metric::L2, 10)
         approx = index.search(q, 10)
         approx.size.should eq(10)
 
@@ -193,7 +193,7 @@ describe Querious::Vector do
     end
 
     it "supports DotProduct and L1 metrics" do
-      dot_idx = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::DotProduct, seed: 1_u64)
+      dot_idx = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::DotProduct, seed: 1_u64)
       dot_idx.add(1_i64, [1.0_f32, 0.0_f32])
       dot_idx.add(2_i64, [5.0_f32, 0.0_f32])
       dot_idx.add(3_i64, [-2.0_f32, 0.0_f32])
@@ -202,7 +202,7 @@ describe Querious::Vector do
       dot_hits.map(&.[0]).should eq([2_i64, 1_i64, 3_i64])
       dot_hits[0][1].should be_close(-5.0, 1e-6)
 
-      l1_idx = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::L1, seed: 1_u64)
+      l1_idx = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::L1, seed: 1_u64)
       l1_idx.add(10_i64, [0.0_f32, 0.0_f32])
       l1_idx.add(20_i64, [1.0_f32, 1.0_f32])
       l1_idx.add(30_i64, [0.2_f32, 0.3_f32])
@@ -213,7 +213,7 @@ describe Querious::Vector do
     end
 
     it "supports soft tombstone delete, replacement, and edge cases" do
-      index = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::L2, seed: 11_u64)
+      index = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::L2, seed: 11_u64)
       index.size.should eq(0)
       index.dimension.should be_nil
       index.search([1.0_f32, 0.0_f32], 5).should be_empty
@@ -255,8 +255,8 @@ describe Querious::Vector do
   describe "SQL Vector UDFs and VectorSearchTable" do
     it "runs SQL nearest-neighbor queries on ListArray(Float32) columns with zero leaks" do
       with_checked_pool do |pool|
-        env = Querious::RuntimeEnv.new(memory_pool: pool)
-        session = Querious::Session.new(env)
+        env = Colonnade::RuntimeEnv.new(memory_pool: pool)
+        session = Colonnade::Session.new(env)
         session.register_vector_functions
 
         schema = Arrow::Schema.new([
@@ -265,7 +265,7 @@ describe Querious::Vector do
         ])
 
         ids = Arrow::Int64Array.from_values([1_i64, 2_i64, 3_i64, 4_i64, 5_i64], pool: pool)
-        embs = Querious::Vector.float32_list_array([
+        embs = Colonnade::Vector.float32_list_array([
           [0.0_f32, 1.0_f32, 0.0_f32],  # orthogonal -> dist 1.0
           [1.0_f32, 0.0_f32, 0.0_f32],  # exact match -> dist 0.0
           [0.9_f32, 0.1_f32, 0.0_f32],  # very close -> dist ~0.006
@@ -307,8 +307,8 @@ describe Querious::Vector do
 
     it "evaluates all 6 SQL vector UDFs on string-encoded vector columns and handles NULLs cleanly" do
       with_checked_pool do |pool|
-        env = Querious::RuntimeEnv.new(memory_pool: pool)
-        session = Querious::Session.new(env)
+        env = Colonnade::RuntimeEnv.new(memory_pool: pool)
+        session = Colonnade::Session.new(env)
         session.register_vector_functions
 
         schema = Arrow::Schema.new([
@@ -387,11 +387,11 @@ describe Querious::Vector do
 
     it "supports direct UDF invocation with ConstantArray and ListArray(Float64)" do
       with_checked_pool do |pool|
-        env = Querious::RuntimeEnv.new(memory_pool: pool)
-        session = Querious::Session.new(env)
+        env = Colonnade::RuntimeEnv.new(memory_pool: pool)
+        session = Colonnade::Session.new(env)
         session.register_vector_functions
 
-        list_col = Querious::Vector.float64_list_array([
+        list_col = Colonnade::Vector.float64_list_array([
           [1.0, 0.0, 0.0],
           [0.0, 2.0, 0.0],
         ] of Array(Float64)?, pool: pool)
@@ -425,12 +425,12 @@ describe Querious::Vector do
 
     it "queries and SQL-joins VectorSearchTable over an HnswIndex with zero leaks" do
       with_checked_pool do |pool|
-        env = Querious::RuntimeEnv.new(memory_pool: pool)
-        session = Querious::Session.new(env)
+        env = Colonnade::RuntimeEnv.new(memory_pool: pool)
+        session = Colonnade::Session.new(env)
         session.register_vector_functions
 
-        index = Querious::Vector::HnswIndex.new(
-          metric: Querious::Vector::Metric::Cosine,
+        index = Colonnade::Vector::HnswIndex.new(
+          metric: Colonnade::Vector::Metric::Cosine,
           m: 8,
           ef_construction: 64,
           ef_search: 32,
@@ -443,7 +443,7 @@ describe Querious::Vector do
         index.add(105_i64, [-1.0_f32, 0.0_f32, 0.0_f32])
 
         query = [1.0_f32, 0.0_f32, 0.0_f32]
-        nn_table = Querious::Vector::VectorSearchTable.new(
+        nn_table = Colonnade::Vector::VectorSearchTable.new(
           index,
           query,
           k: 5,
@@ -547,10 +547,10 @@ describe Querious::Vector do
       inf_vec = [1.0_f32, Float32::INFINITY, 0.0_f32]
       good_vec = [1.0_f32, 0.0_f32, 0.0_f32]
 
-      hnsw = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::L2)
-      flat = Querious::Vector::FlatIndex.new(metric: Querious::Vector::Metric::L2)
-      sq8 = Querious::Vector::ScalarQuantizedIndex.new(metric: Querious::Vector::Metric::L2)
-      ivf = Querious::Vector::IvfFlatIndex.new(metric: Querious::Vector::Metric::L2, nlist: 2, nprobe: 2)
+      hnsw = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::L2)
+      flat = Colonnade::Vector::FlatIndex.new(metric: Colonnade::Vector::Metric::L2)
+      sq8 = Colonnade::Vector::ScalarQuantizedIndex.new(metric: Colonnade::Vector::Metric::L2)
+      ivf = Colonnade::Vector::IvfFlatIndex.new(metric: Colonnade::Vector::Metric::L2, nlist: 2, nprobe: 2)
 
       [hnsw, flat, sq8, ivf].each do |idx|
         expect_raises(ArgumentError, /non-finite/) { idx.add(1_i64, nan_vec) }
@@ -565,8 +565,8 @@ describe Querious::Vector do
       vectors = make_clustered_vectors(600, 32, clusters: 12, seed: 303_u64)
       queries = make_clustered_vectors(40, 32, clusters: 12, seed: 808_u64)
 
-      index = Querious::Vector::HnswIndex.new(
-        metric: Querious::Vector::Metric::Cosine,
+      index = Colonnade::Vector::HnswIndex.new(
+        metric: Colonnade::Vector::Metric::Cosine,
         m: 12,
         ef_construction: 80,
         ef_search: 48,
@@ -620,8 +620,8 @@ describe Querious::Vector do
 
     it "repairs deleted entry point and reclaims tombstones cleanly via HnswIndex#compact!" do
       vectors = make_clustered_vectors(200, 16, clusters: 6, seed: 55_u64)
-      index = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::L2, m: 8, ef_construction: 64, ef_search: 40, seed: 7_u64)
-      flat = Querious::Vector::FlatIndex.new(metric: Querious::Vector::Metric::L2)
+      index = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::L2, m: 8, ef_construction: 64, ef_search: 40, seed: 7_u64)
+      flat = Colonnade::Vector::FlatIndex.new(metric: Colonnade::Vector::Metric::L2)
 
       vectors.each_with_index do |v, i|
         index.add(i.to_i64, v)
@@ -660,8 +660,8 @@ describe Querious::Vector do
 
     it "supports predicate filtering on HnswIndex and VectorSearchTable with zero leaks" do
       vectors = make_clustered_vectors(300, 16, clusters: 8, seed: 91_u64)
-      hnsw = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::Cosine, m: 12, ef_construction: 80, ef_search: 64, seed: 3_u64)
-      flat = Querious::Vector::FlatIndex.new(metric: Querious::Vector::Metric::Cosine)
+      hnsw = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::Cosine, m: 12, ef_construction: 80, ef_search: 64, seed: 3_u64)
+      flat = Colonnade::Vector::FlatIndex.new(metric: Colonnade::Vector::Metric::Cosine)
 
       vectors.each_with_index do |v, i|
         hnsw.add(i.to_i64, v)
@@ -679,8 +679,8 @@ describe Querious::Vector do
 
       # Filtered VectorSearchTable in SQL
       with_checked_pool do |pool|
-        session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
-        tbl = Querious::Vector::VectorSearchTable.new(
+        session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
+        tbl = Colonnade::Vector::VectorSearchTable.new(
           hnsw,
           q,
           k: 5,
@@ -700,7 +700,7 @@ describe Querious::Vector do
 
     it "round-trips HnswIndex via binary persistence (IO + file path) with CRC32 verification" do
       vectors = make_clustered_vectors(250, 24, clusters: 8, seed: 71_u64)
-      index = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::Cosine, m: 12, ef_construction: 64, ef_search: 40, seed: 19_u64)
+      index = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::Cosine, m: 12, ef_construction: 64, ef_search: 40, seed: 19_u64)
       vectors.each_with_index { |v, i| index.add(i.to_i64, v) }
       index.delete(5_i64)
       index.delete(10_i64)
@@ -710,11 +710,11 @@ describe Querious::Vector do
       index.save(io)
       raw = io.to_slice.dup
       io.rewind
-      restored = Querious::Vector::HnswIndex.load(io)
+      restored = Colonnade::Vector::HnswIndex.load(io)
 
       restored.size.should eq(index.size)
       restored.dimension.should eq(24)
-      restored.metric.should eq(Querious::Vector::Metric::Cosine)
+      restored.metric.should eq(Colonnade::Vector::Metric::Cosine)
       restored.contains?(5_i64).should be_false
       restored.contains?(6_i64).should be_true
 
@@ -724,10 +724,10 @@ describe Querious::Vector do
       end
 
       # File path round-trip
-      tmp_path = "/tmp/querious_hnsw_test_#{Process.pid}.qhns"
+      tmp_path = "/tmp/colonnade_hnsw_test_#{Process.pid}.qhns"
       begin
         index.save(tmp_path)
-        from_file = Querious::Vector::HnswIndex.load(tmp_path)
+        from_file = Colonnade::Vector::HnswIndex.load(tmp_path)
         from_file.search(vectors[0], 10).should eq(index.search(vectors[0], 10))
       ensure
         File.delete?(tmp_path)
@@ -735,8 +735,8 @@ describe Querious::Vector do
 
       # CRC32 tamper detection
       raw[raw.size // 2] ^= 0xFF_u8
-      expect_raises(Querious::Vector::Error, /CRC32/) do
-        Querious::Vector::HnswIndex.from_bytes(raw)
+      expect_raises(Colonnade::Vector::Error, /CRC32/) do
+        Colonnade::Vector::HnswIndex.from_bytes(raw)
       end
     end
 
@@ -744,9 +744,9 @@ describe Querious::Vector do
       vectors = make_clustered_vectors(500, 32, clusters: 12, seed: 404_u64)
       queries = make_clustered_vectors(25, 32, clusters: 12, seed: 505_u64)
 
-      flat = Querious::Vector::FlatIndex.new(metric: Querious::Vector::Metric::Cosine)
-      sq8 = Querious::Vector::ScalarQuantizedIndex.new(metric: Querious::Vector::Metric::Cosine)
-      ivf = Querious::Vector::IvfFlatIndex.new(metric: Querious::Vector::Metric::Cosine, nlist: 16, nprobe: 8, seed: 42_u64)
+      flat = Colonnade::Vector::FlatIndex.new(metric: Colonnade::Vector::Metric::Cosine)
+      sq8 = Colonnade::Vector::ScalarQuantizedIndex.new(metric: Colonnade::Vector::Metric::Cosine)
+      ivf = Colonnade::Vector::IvfFlatIndex.new(metric: Colonnade::Vector::Metric::Cosine, nlist: 16, nprobe: 8, seed: 42_u64)
 
       sq8.train(vectors)
       ivf.train(vectors)
@@ -796,8 +796,8 @@ describe Querious::Vector do
       cluster_b = Array(Array(Float32)).new(20) { |i| [0.25_f32, 0.8_f32 + i * 0.01_f32] }
       all_vecs = cluster_a + cluster_b
 
-      ivf = Querious::Vector::IvfFlatIndex.new(
-        metric: Querious::Vector::Metric::DotProduct,
+      ivf = Colonnade::Vector::IvfFlatIndex.new(
+        metric: Colonnade::Vector::Metric::DotProduct,
         nlist: 2,
         nprobe: 1,
         seed: 42_u64,
@@ -813,20 +813,20 @@ describe Querious::Vector do
     it "supports Hamming and Chebyshev metrics and vector_normalize SQL UDF with zero leaks" do
       a = [1.0_f32, 0.0_f32, 1.0_f32, 0.0_f32]
       b = [1.0_f32, 1.0_f32, 0.0_f32, 0.0_f32]
-      Querious::Vector.hamming_distance(a, b).should eq(2.0)
+      Colonnade::Vector.hamming_distance(a, b).should eq(2.0)
 
       c = [1.0_f32, -5.0_f32, 2.0_f32]
       d = [2.0_f32, 3.0_f32, 0.0_f32]
-      Querious::Vector.chebyshev_distance(c, d).should be_close(8.0, 1e-6)
+      Colonnade::Vector.chebyshev_distance(c, d).should be_close(8.0, 1e-6)
 
       # HnswIndex with Hamming & Chebyshev metrics
-      ham_idx = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::Hamming, seed: 1_u64)
+      ham_idx = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::Hamming, seed: 1_u64)
       ham_idx.add(1_i64, [1.0_f32, 0.0_f32, 1.0_f32, 0.0_f32])
       ham_idx.add(2_i64, [1.0_f32, 1.0_f32, 1.0_f32, 0.0_f32])
       ham_idx.add(3_i64, [0.0_f32, 1.0_f32, 0.0_f32, 1.0_f32])
       ham_idx.search([1.0_f32, 0.0_f32, 1.0_f32, 0.0_f32], 3).map(&.[0]).should eq([1_i64, 2_i64, 3_i64])
 
-      cheb_idx = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::Chebyshev, seed: 1_u64)
+      cheb_idx = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::Chebyshev, seed: 1_u64)
       cheb_idx.add(1_i64, [0.0_f32, 0.0_f32])
       cheb_idx.add(2_i64, [1.0_f32, 1.0_f32])
       cheb_idx.add(3_i64, [0.0_f32, 5.0_f32])
@@ -837,7 +837,7 @@ describe Querious::Vector do
 
       # SQL UDFs: hamming_distance, chebyshev_distance, vector_normalize
       with_checked_pool do |pool|
-        session = Querious::Session.new(Querious::RuntimeEnv.new(memory_pool: pool))
+        session = Colonnade::Session.new(Colonnade::RuntimeEnv.new(memory_pool: pool))
         session.register_vector_functions
 
         schema = Arrow::Schema.new([

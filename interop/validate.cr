@@ -1,8 +1,8 @@
 require "file_utils"
-require "../src/querious-vector"
+require "../src/colonnade-vector"
 
 # ==============================================================================
-# Standalone Brute-Force Oracle Validator for querious-vector
+# Standalone Brute-Force Oracle Validator for colonnade-vector
 #
 # Validates:
 # 1. Exact Float64 reference kernels (L2, Cosine, DotProduct, L1, Hamming,
@@ -134,15 +134,15 @@ module VectorOracleValidator
     best
   end
 
-  def self.ref_distance(metric : Querious::Vector::Metric, a : Array(Float64), b : Array(Float64)) : Float64
+  def self.ref_distance(metric : Colonnade::Vector::Metric, a : Array(Float64), b : Array(Float64)) : Float64
     case metric
-    when Querious::Vector::Metric::Cosine     then ref_cosine_distance(a, b)
-    when Querious::Vector::Metric::L2         then ref_l2_distance(a, b)
-    when Querious::Vector::Metric::DotProduct then -ref_dot(a, b)
-    when Querious::Vector::Metric::L1         then ref_l1_distance(a, b)
-    when Querious::Vector::Metric::Hamming    then ref_hamming_distance(a, b)
-    when Querious::Vector::Metric::Chebyshev  then ref_chebyshev_distance(a, b)
-    else                                           raise ArgumentError.new("Unsupported metric #{metric}")
+    when Colonnade::Vector::Metric::Cosine     then ref_cosine_distance(a, b)
+    when Colonnade::Vector::Metric::L2         then ref_l2_distance(a, b)
+    when Colonnade::Vector::Metric::DotProduct then -ref_dot(a, b)
+    when Colonnade::Vector::Metric::L1         then ref_l1_distance(a, b)
+    when Colonnade::Vector::Metric::Hamming    then ref_hamming_distance(a, b)
+    when Colonnade::Vector::Metric::Chebyshev  then ref_chebyshev_distance(a, b)
+    else                                            raise ArgumentError.new("Unsupported metric #{metric}")
     end
   end
 
@@ -156,7 +156,7 @@ module VectorOracleValidator
   def self.brute_force_knn(
     docs : Hash(Int64, Array(Float64)),
     query : Array(Float64),
-    metric : Querious::Vector::Metric,
+    metric : Colonnade::Vector::Metric,
     k : Int32,
     &filter : Int64 -> Bool
   ) : Array({Int64, Float64})
@@ -175,7 +175,7 @@ module VectorOracleValidator
   def self.brute_force_knn(
     docs : Hash(Int64, Array(Float64)),
     query : Array(Float64),
-    metric : Querious::Vector::Metric,
+    metric : Colonnade::Vector::Metric,
     k : Int32,
   ) : Array({Int64, Float64})
     brute_force_knn(docs, query, metric, k) { |_id| true }
@@ -186,7 +186,7 @@ module VectorOracleValidator
     hits : Array({Int64, Float64}),
     docs_f64 : Hash(Int64, Array(Float64)),
     query_f64 : Array(Float64),
-    metric : Querious::Vector::Metric,
+    metric : Colonnade::Vector::Metric,
     expected_count : Int32,
     dist_tol : Float64?,
     label : String,
@@ -262,7 +262,7 @@ module VectorOracleValidator
   end
 
   # --------------------------------------------------------------------------
-  # Section 1: Exact Float64 Reference Math vs Querious Vector Kernels
+  # Section 1: Exact Float64 Reference Math vs Colonnade Vector Kernels
   # --------------------------------------------------------------------------
 
   def self.validate_distance_kernels : Nil
@@ -281,8 +281,8 @@ module VectorOracleValidator
 
         # Every odd pair: normalize both vectors to test unit-sphere math too
         if trial % 3 == 0
-          a32 = Querious::Vector.normalize(a32)
-          b32 = Querious::Vector.normalize(b32)
+          a32 = Colonnade::Vector.normalize(a32)
+          b32 = Colonnade::Vector.normalize(b32)
         end
 
         a64 = a32.map(&.to_f64)
@@ -304,39 +304,39 @@ module VectorOracleValidator
         # Float64 overloads (1e-11 precision; dot/l2_sq can have large scale)
         f64_dot_tol = Math.max(1e-11, exp_dot.abs * 1e-11)
         f64_l2sq_tol = Math.max(1e-11, exp_l2_sq * 1e-11)
-        assert_close(Querious::Vector.dot_product(sa64, sb64), exp_dot, f64_dot_tol, "dot f64 d=#{dims}")
-        assert_close(Querious::Vector.l2_squared(sa64, sb64), exp_l2_sq, f64_l2sq_tol, "l2_sq f64 d=#{dims}")
-        assert_close(Querious::Vector.l2_distance(sa64, sb64), exp_l2, Math.max(1e-11, exp_l2 * 1e-11), "l2 f64 d=#{dims}")
-        assert_close(Querious::Vector.l1_distance(sa64, sb64), exp_l1, Math.max(1e-11, exp_l1 * 1e-11), "l1 f64 d=#{dims}")
-        assert_close(Querious::Vector.cosine_distance(sa64, sb64), exp_cos, 1e-11, "cos f64 d=#{dims}")
-        assert_close(Querious::Vector.norm(sa64), exp_norm_a, Math.max(1e-11, exp_norm_a * 1e-11), "norm f64 d=#{dims}")
-        assert_close(Querious::Vector.hamming_distance(sa64, sb64), exp_ham, 1e-12, "ham f64 d=#{dims}")
-        assert_close(Querious::Vector.chebyshev_distance(sa64, sb64), exp_cheb, 1e-12, "cheb f64 d=#{dims}")
+        assert_close(Colonnade::Vector.dot_product(sa64, sb64), exp_dot, f64_dot_tol, "dot f64 d=#{dims}")
+        assert_close(Colonnade::Vector.l2_squared(sa64, sb64), exp_l2_sq, f64_l2sq_tol, "l2_sq f64 d=#{dims}")
+        assert_close(Colonnade::Vector.l2_distance(sa64, sb64), exp_l2, Math.max(1e-11, exp_l2 * 1e-11), "l2 f64 d=#{dims}")
+        assert_close(Colonnade::Vector.l1_distance(sa64, sb64), exp_l1, Math.max(1e-11, exp_l1 * 1e-11), "l1 f64 d=#{dims}")
+        assert_close(Colonnade::Vector.cosine_distance(sa64, sb64), exp_cos, 1e-11, "cos f64 d=#{dims}")
+        assert_close(Colonnade::Vector.norm(sa64), exp_norm_a, Math.max(1e-11, exp_norm_a * 1e-11), "norm f64 d=#{dims}")
+        assert_close(Colonnade::Vector.hamming_distance(sa64, sb64), exp_ham, 1e-12, "ham f64 d=#{dims}")
+        assert_close(Colonnade::Vector.chebyshev_distance(sa64, sb64), exp_cheb, 1e-12, "cheb f64 d=#{dims}")
 
         # Float32 overloads (exact Float64 accumulation inside Slice kernels -> 1e-11 vs f64-promoted inputs!)
-        assert_close(Querious::Vector.dot_product(sa32, sb32), exp_dot, f64_dot_tol, "dot f32 d=#{dims}")
-        assert_close(Querious::Vector.l2_squared(sa32, sb32), exp_l2_sq, f64_l2sq_tol, "l2_sq f32 d=#{dims}")
-        assert_close(Querious::Vector.l2_distance(sa32, sb32), exp_l2, Math.max(1e-11, exp_l2 * 1e-11), "l2 f32 d=#{dims}")
-        assert_close(Querious::Vector.l1_distance(sa32, sb32), exp_l1, Math.max(1e-11, exp_l1 * 1e-11), "l1 f32 d=#{dims}")
-        assert_close(Querious::Vector.cosine_distance(sa32, sb32), exp_cos, 1e-11, "cos f32 d=#{dims}")
-        assert_close(Querious::Vector.norm(sa32), exp_norm_a, Math.max(1e-11, exp_norm_a * 1e-11), "norm f32 d=#{dims}")
-        assert_close(Querious::Vector.hamming_distance(sa32, sb32), exp_ham, 1e-12, "ham f32 d=#{dims}")
-        assert_close(Querious::Vector.chebyshev_distance(sa32, sb32), exp_cheb, Math.max(1e-6, exp_cheb * 1e-6), "cheb f32 d=#{dims}")
+        assert_close(Colonnade::Vector.dot_product(sa32, sb32), exp_dot, f64_dot_tol, "dot f32 d=#{dims}")
+        assert_close(Colonnade::Vector.l2_squared(sa32, sb32), exp_l2_sq, f64_l2sq_tol, "l2_sq f32 d=#{dims}")
+        assert_close(Colonnade::Vector.l2_distance(sa32, sb32), exp_l2, Math.max(1e-11, exp_l2 * 1e-11), "l2 f32 d=#{dims}")
+        assert_close(Colonnade::Vector.l1_distance(sa32, sb32), exp_l1, Math.max(1e-11, exp_l1 * 1e-11), "l1 f32 d=#{dims}")
+        assert_close(Colonnade::Vector.cosine_distance(sa32, sb32), exp_cos, 1e-11, "cos f32 d=#{dims}")
+        assert_close(Colonnade::Vector.norm(sa32), exp_norm_a, Math.max(1e-11, exp_norm_a * 1e-11), "norm f32 d=#{dims}")
+        assert_close(Colonnade::Vector.hamming_distance(sa32, sb32), exp_ham, 1e-12, "ham f32 d=#{dims}")
+        assert_close(Colonnade::Vector.chebyshev_distance(sa32, sb32), exp_cheb, Math.max(1e-6, exp_cheb * 1e-6), "cheb f32 d=#{dims}")
 
         # Mixed Float32 / Float64 slices (both orders)
-        assert_close(Querious::Vector.dot_product(sa32, sb64), exp_dot, f64_dot_tol, "dot f32/f64 d=#{dims}")
-        assert_close(Querious::Vector.dot_product(sa64, sb32), exp_dot, f64_dot_tol, "dot f64/f32 d=#{dims}")
-        assert_close(Querious::Vector.l2_distance(sa32, sb64), exp_l2, Math.max(1e-11, exp_l2 * 1e-11), "l2 f32/f64 d=#{dims}")
-        assert_close(Querious::Vector.cosine_distance(sa32, sb64), exp_cos, 1e-11, "cos f32/f64 d=#{dims}")
-        assert_close(Querious::Vector.l1_distance(sa64, sb32), exp_l1, Math.max(1e-11, exp_l1 * 1e-11), "l1 f64/f32 d=#{dims}")
+        assert_close(Colonnade::Vector.dot_product(sa32, sb64), exp_dot, f64_dot_tol, "dot f32/f64 d=#{dims}")
+        assert_close(Colonnade::Vector.dot_product(sa64, sb32), exp_dot, f64_dot_tol, "dot f64/f32 d=#{dims}")
+        assert_close(Colonnade::Vector.l2_distance(sa32, sb64), exp_l2, Math.max(1e-11, exp_l2 * 1e-11), "l2 f32/f64 d=#{dims}")
+        assert_close(Colonnade::Vector.cosine_distance(sa32, sb64), exp_cos, 1e-11, "cos f32/f64 d=#{dims}")
+        assert_close(Colonnade::Vector.l1_distance(sa64, sb32), exp_l1, Math.max(1e-11, exp_l1 * 1e-11), "l1 f64/f32 d=#{dims}")
 
         # 8x-unrolled Float32 pointer kernels (Float32 accumulation -> relative tolerance 1e-5 or abs 1e-5)
-        ptr_dot = Querious::Vector.dot_product_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
-        ptr_l2sq = Querious::Vector.l2_squared_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
-        ptr_l1 = Querious::Vector.l1_distance_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
-        ptr_ham = Querious::Vector.hamming_distance_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
-        ptr_cheb = Querious::Vector.chebyshev_distance_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
-        ptr_norm = Querious::Vector.norm_f32_ptr(a32.to_unsafe, dims)
+        ptr_dot = Colonnade::Vector.dot_product_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
+        ptr_l2sq = Colonnade::Vector.l2_squared_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
+        ptr_l1 = Colonnade::Vector.l1_distance_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
+        ptr_ham = Colonnade::Vector.hamming_distance_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
+        ptr_cheb = Colonnade::Vector.chebyshev_distance_f32_ptr(a32.to_unsafe, b32.to_unsafe, dims).to_f64
+        ptr_norm = Colonnade::Vector.norm_f32_ptr(a32.to_unsafe, dims)
 
         dot_f32_tol = Math.max(1e-5, (exp_norm_a * ref_norm(b64)) * 1e-5)
         l2sq_f32_tol = Math.max(1e-5, exp_l2_sq * 1e-5)
@@ -349,7 +349,7 @@ module VectorOracleValidator
         assert_close(ptr_norm, exp_norm_a, Math.max(1e-5, exp_norm_a * 1e-5), "ptr norm d=#{dims}")
 
         # Normalize verification
-        normed = Querious::Vector.normalize(a32)
+        normed = Colonnade::Vector.normalize(a32)
         ref_n = ref_normalize(a64)
         assert_eq(normed.size, dims, "normalize size d=#{dims}")
         dims.times do |d|
@@ -360,9 +360,9 @@ module VectorOracleValidator
         end
 
         # Unified `Vector.distance(metric, ...)` dispatch
-        Querious::Vector::Metric.each do |m|
+        Colonnade::Vector::Metric.each do |m|
           assert_close(
-            Querious::Vector.distance(m, a32, b32),
+            Colonnade::Vector.distance(m, a32, b32),
             ref_distance(m, a64, b64),
             Math.max(1e-6, ref_distance(m, a64, b64).abs * 1e-6),
             "distance dispatch #{m} d=#{dims}"
@@ -378,30 +378,30 @@ module VectorOracleValidator
     neg_x = Array(Float32).new(13) { |i| i == 0 ? -1.0_f32 : 0.0_f32 }
     empty32 = [] of Float32
 
-    assert_close(Querious::Vector.cosine_distance(zero, zero), 1.0, 1e-12, "zero vs zero cosine")
-    assert_close(Querious::Vector.cosine_distance(unit_x, zero), 1.0, 1e-12, "unit vs zero cosine")
-    assert_close(Querious::Vector.cosine_distance(zero, unit_x), 1.0, 1e-12, "zero vs unit cosine")
-    assert_close(Querious::Vector.cosine_distance(unit_x, unit_x), 0.0, 1e-12, "identical cosine")
-    assert_close(Querious::Vector.cosine_distance(unit_x, unit_y), 1.0, 1e-12, "orthogonal cosine")
-    assert_close(Querious::Vector.cosine_distance(unit_x, neg_x), 2.0, 1e-12, "antiparallel cosine")
-    assert_close(Querious::Vector.l2_distance(zero, zero), 0.0, 1e-12, "zero l2")
-    assert_close(Querious::Vector.l2_distance(unit_x, unit_x), 0.0, 1e-12, "identical l2")
-    assert_close(Querious::Vector.dot_product(unit_x, neg_x), -1.0, 1e-12, "antiparallel dot")
-    assert_eq(Querious::Vector.normalize(zero), zero, "normalize zero stays zero")
-    assert_close(Querious::Vector.cosine_distance(empty32, empty32), 1.0, 1e-12, "empty cosine")
-    assert_close(Querious::Vector.l2_distance(empty32, empty32), 0.0, 1e-12, "empty l2")
-    assert_close(Querious::Vector.dot_product(empty32, empty32), 0.0, 1e-12, "empty dot")
-    assert_close(Querious::Vector.norm(empty32), 0.0, 1e-12, "empty norm")
+    assert_close(Colonnade::Vector.cosine_distance(zero, zero), 1.0, 1e-12, "zero vs zero cosine")
+    assert_close(Colonnade::Vector.cosine_distance(unit_x, zero), 1.0, 1e-12, "unit vs zero cosine")
+    assert_close(Colonnade::Vector.cosine_distance(zero, unit_x), 1.0, 1e-12, "zero vs unit cosine")
+    assert_close(Colonnade::Vector.cosine_distance(unit_x, unit_x), 0.0, 1e-12, "identical cosine")
+    assert_close(Colonnade::Vector.cosine_distance(unit_x, unit_y), 1.0, 1e-12, "orthogonal cosine")
+    assert_close(Colonnade::Vector.cosine_distance(unit_x, neg_x), 2.0, 1e-12, "antiparallel cosine")
+    assert_close(Colonnade::Vector.l2_distance(zero, zero), 0.0, 1e-12, "zero l2")
+    assert_close(Colonnade::Vector.l2_distance(unit_x, unit_x), 0.0, 1e-12, "identical l2")
+    assert_close(Colonnade::Vector.dot_product(unit_x, neg_x), -1.0, 1e-12, "antiparallel dot")
+    assert_eq(Colonnade::Vector.normalize(zero), zero, "normalize zero stays zero")
+    assert_close(Colonnade::Vector.cosine_distance(empty32, empty32), 1.0, 1e-12, "empty cosine")
+    assert_close(Colonnade::Vector.l2_distance(empty32, empty32), 0.0, 1e-12, "empty l2")
+    assert_close(Colonnade::Vector.dot_product(empty32, empty32), 0.0, 1e-12, "empty dot")
+    assert_close(Colonnade::Vector.norm(empty32), 0.0, 1e-12, "empty norm")
 
-    assert_raises(ArgumentError, "dim mismatch") { Querious::Vector.l2_distance([1.0_f32], [1.0_f32, 2.0_f32]) }
-    assert_raises(ArgumentError, "NaN validation") { Querious::Vector.validate_finite!([1.0_f32, Float32::NAN, 0.0_f32]) }
-    assert_raises(ArgumentError, "Inf validation") { Querious::Vector.validate_finite!([1.0_f32, Float32::INFINITY, 0.0_f32]) }
-    assert_raises(ArgumentError, "-Inf validation") { Querious::Vector.validate_finite!([1.0_f32, -Float32::INFINITY, 0.0_f32]) }
+    assert_raises(ArgumentError, "dim mismatch") { Colonnade::Vector.l2_distance([1.0_f32], [1.0_f32, 2.0_f32]) }
+    assert_raises(ArgumentError, "NaN validation") { Colonnade::Vector.validate_finite!([1.0_f32, Float32::NAN, 0.0_f32]) }
+    assert_raises(ArgumentError, "Inf validation") { Colonnade::Vector.validate_finite!([1.0_f32, Float32::INFINITY, 0.0_f32]) }
+    assert_raises(ArgumentError, "-Inf validation") { Colonnade::Vector.validate_finite!([1.0_f32, -Float32::INFINITY, 0.0_f32]) }
 
     # String vector parsing
-    assert_eq(Querious::Vector.parse_vector_f64(" [ -1.5 , 0, 2.25e1 ] "), [-1.5, 0.0, 22.5], "parse_vector_f64")
-    assert_eq(Querious::Vector.parse_vector_f32("[]"), [] of Float32, "parse_vector_f32 empty")
-    assert_raises(ArgumentError, "invalid vector literal") { Querious::Vector.parse_vector_f64("[1.0, ]") }
+    assert_eq(Colonnade::Vector.parse_vector_f64(" [ -1.5 , 0, 2.25e1 ] "), [-1.5, 0.0, 22.5], "parse_vector_f64")
+    assert_eq(Colonnade::Vector.parse_vector_f32("[]"), [] of Float32, "parse_vector_f32 empty")
+    assert_raises(ArgumentError, "invalid vector literal") { Colonnade::Vector.parse_vector_f64("[1.0, ]") }
   end
 
   # --------------------------------------------------------------------------
@@ -425,12 +425,12 @@ module VectorOracleValidator
 
     # 2a. FlatIndex across Cosine, L2, DotProduct, L1 -> exact 1.0 recall@10 and exact distances
     [
-      Querious::Vector::Metric::Cosine,
-      Querious::Vector::Metric::L2,
-      Querious::Vector::Metric::DotProduct,
-      Querious::Vector::Metric::L1,
+      Colonnade::Vector::Metric::Cosine,
+      Colonnade::Vector::Metric::L2,
+      Colonnade::Vector::Metric::DotProduct,
+      Colonnade::Vector::Metric::L1,
     ].each do |metric|
-      flat = Querious::Vector::FlatIndex.new(metric: metric)
+      flat = Colonnade::Vector::FlatIndex.new(metric: metric)
       vectors.each_with_index { |v, i| flat.add(i.to_i64, v) }
       assert_eq(flat.size, num_vecs, "FlatIndex(#{metric}) size")
       assert_eq(flat.dimension, dims, "FlatIndex(#{metric}) dim")
@@ -458,12 +458,12 @@ module VectorOracleValidator
 
     # 2b. HnswIndex across Cosine, L2, DotProduct, L1 -> high recall@10 (>= 0.92), exact distance & invariants
     [
-      {Querious::Vector::Metric::Cosine, 0.95},
-      {Querious::Vector::Metric::L2, 0.95},
-      {Querious::Vector::Metric::DotProduct, 0.90},
-      {Querious::Vector::Metric::L1, 0.92},
+      {Colonnade::Vector::Metric::Cosine, 0.95},
+      {Colonnade::Vector::Metric::L2, 0.95},
+      {Colonnade::Vector::Metric::DotProduct, 0.90},
+      {Colonnade::Vector::Metric::L1, 0.92},
     ].each do |metric, min_recall|
-      hnsw = Querious::Vector::HnswIndex.new(
+      hnsw = Colonnade::Vector::HnswIndex.new(
         metric: metric,
         m: 16,
         ef_construction: 120,
@@ -493,8 +493,8 @@ module VectorOracleValidator
 
     # 2c. HnswIndex deletes, updates, entry-point repair, compact!, and predicate filtering vs oracle
     mut_docs_f64 = docs_f64.dup
-    mut_hnsw = Querious::Vector::HnswIndex.new(
-      metric: Querious::Vector::Metric::L2,
+    mut_hnsw = Colonnade::Vector::HnswIndex.new(
+      metric: Colonnade::Vector::Metric::L2,
       m: 16,
       ef_construction: 100,
       ef_search: 80,
@@ -522,9 +522,9 @@ module VectorOracleValidator
     # Verify recall BEFORE compact!
     pre_hits = 0
     15.times do |qi|
-      oracle = brute_force_knn(mut_docs_f64, queries_f64[qi], Querious::Vector::Metric::L2, k)
+      oracle = brute_force_knn(mut_docs_f64, queries_f64[qi], Colonnade::Vector::Metric::L2, k)
       actual = mut_hnsw.search(queries[qi], k)
-      verify_knn_invariants(actual, mut_docs_f64, queries_f64[qi], Querious::Vector::Metric::L2, k, 1e-4, "HnswIndex pre-compact q=#{qi}")
+      verify_knn_invariants(actual, mut_docs_f64, queries_f64[qi], Colonnade::Vector::Metric::L2, k, 1e-4, "HnswIndex pre-compact q=#{qi}")
       oids = oracle.map(&.[0]).to_set
       actual.each { |id, _| pre_hits += 1 if oids.includes?(id) }
     end
@@ -539,9 +539,9 @@ module VectorOracleValidator
 
     post_hits = 0
     15.times do |qi|
-      oracle = brute_force_knn(mut_docs_f64, queries_f64[qi], Querious::Vector::Metric::L2, k)
+      oracle = brute_force_knn(mut_docs_f64, queries_f64[qi], Colonnade::Vector::Metric::L2, k)
       actual = mut_hnsw.search(queries[qi], k)
-      verify_knn_invariants(actual, mut_docs_f64, queries_f64[qi], Querious::Vector::Metric::L2, k, 1e-4, "HnswIndex post-compact q=#{qi}")
+      verify_knn_invariants(actual, mut_docs_f64, queries_f64[qi], Colonnade::Vector::Metric::L2, k, 1e-4, "HnswIndex post-compact q=#{qi}")
       oids = oracle.map(&.[0]).to_set
       actual.each { |id, _| post_hits += 1 if oids.includes?(id) }
     end
@@ -552,9 +552,9 @@ module VectorOracleValidator
     # Predicate filtering on compacted HnswIndex (15% selectivity: id % 7 == 0)
     filt_hits = 0
     15.times do |qi|
-      oracle = brute_force_knn(mut_docs_f64, queries_f64[qi], Querious::Vector::Metric::L2, k) { |id| id % 7 == 0 }
+      oracle = brute_force_knn(mut_docs_f64, queries_f64[qi], Colonnade::Vector::Metric::L2, k) { |id| id % 7 == 0 }
       actual = mut_hnsw.search(queries[qi], k, ef: 100) { |id| id % 7 == 0 }
-      verify_knn_invariants(actual, mut_docs_f64, queries_f64[qi], Querious::Vector::Metric::L2, k, 1e-4, "HnswIndex filtered q=#{qi}")
+      verify_knn_invariants(actual, mut_docs_f64, queries_f64[qi], Colonnade::Vector::Metric::L2, k, 1e-4, "HnswIndex filtered q=#{qi}")
       actual.each { |id, _| assert_true(id % 7 == 0, "filtered hit id=#{id} violates predicate") }
       oids = oracle.map(&.[0]).to_set
       actual.each { |id, _| filt_hits += 1 if oids.includes?(id) }
@@ -569,9 +569,9 @@ module VectorOracleValidator
     disc_f64 = Hash(Int64, Array(Float64)).new(initial_capacity: 300)
     disc_vecs.each_with_index { |v, i| disc_f64[i.to_i64] = v.map(&.to_f64) }
 
-    [Querious::Vector::Metric::Hamming, Querious::Vector::Metric::Chebyshev].each do |metric|
-      flat = Querious::Vector::FlatIndex.new(metric: metric)
-      hnsw = Querious::Vector::HnswIndex.new(metric: metric, m: 16, ef_construction: 100, ef_search: 80, seed: 9_u64)
+    [Colonnade::Vector::Metric::Hamming, Colonnade::Vector::Metric::Chebyshev].each do |metric|
+      flat = Colonnade::Vector::FlatIndex.new(metric: metric)
+      hnsw = Colonnade::Vector::HnswIndex.new(metric: metric, m: 16, ef_construction: 100, ef_search: 80, seed: 9_u64)
       disc_vecs.each_with_index do |v, i|
         flat.add(i.to_i64, v)
         hnsw.add(i.to_i64, v)
@@ -597,11 +597,11 @@ module VectorOracleValidator
 
     # 2e. IvfFlatIndex across Cosine, L2, DotProduct (partial nprobe + full nprobe == 1.0 recall)
     [
-      Querious::Vector::Metric::Cosine,
-      Querious::Vector::Metric::L2,
-      Querious::Vector::Metric::DotProduct,
+      Colonnade::Vector::Metric::Cosine,
+      Colonnade::Vector::Metric::L2,
+      Colonnade::Vector::Metric::DotProduct,
     ].each do |metric|
-      ivf = Querious::Vector::IvfFlatIndex.new(
+      ivf = Colonnade::Vector::IvfFlatIndex.new(
         metric: metric,
         nlist: 16,
         nprobe: 6,
@@ -644,11 +644,11 @@ module VectorOracleValidator
 
     # 2f. ScalarQuantizedIndex (SQ8) across Cosine, L2, DotProduct
     [
-      Querious::Vector::Metric::Cosine,
-      Querious::Vector::Metric::L2,
-      Querious::Vector::Metric::DotProduct,
+      Colonnade::Vector::Metric::Cosine,
+      Colonnade::Vector::Metric::L2,
+      Colonnade::Vector::Metric::DotProduct,
     ].each do |metric|
-      sq8 = Querious::Vector::ScalarQuantizedIndex.new(metric: metric)
+      sq8 = Colonnade::Vector::ScalarQuantizedIndex.new(metric: metric)
       sq8.train(vectors)
       vectors.each_with_index { |v, i| sq8.add(i.to_i64, v) }
       assert_eq(sq8.size, num_vecs, "SQ8(#{metric}) size")
@@ -669,7 +669,7 @@ module VectorOracleValidator
     end
 
     # Verify SQ8 lazy auto-training (add before train)
-    lazy_sq8 = Querious::Vector::ScalarQuantizedIndex.new(metric: Querious::Vector::Metric::L2)
+    lazy_sq8 = Colonnade::Vector::ScalarQuantizedIndex.new(metric: Colonnade::Vector::Metric::L2)
     vectors[0, 100].each_with_index { |v, i| lazy_sq8.add(i.to_i64, v) }
     assert_true(!lazy_sq8.trained?, "SQ8 lazy not yet trained")
     lazy_res = lazy_sq8.search(vectors[10], 5)
@@ -686,15 +686,15 @@ module VectorOracleValidator
     vectors = make_clustered_dataset(400, 32, 10, seed: 6006_u64)
     queries = make_clustered_dataset(30, 32, 10, seed: 7007_u64)
 
-    tmp_dir = File.join(Dir.tempdir, "querious_vector_interop_#{Process.pid}")
+    tmp_dir = File.join(Dir.tempdir, "colonnade_vector_interop_#{Process.pid}")
     Dir.mkdir_p(tmp_dir)
     begin
       [
-        Querious::Vector::Metric::Cosine,
-        Querious::Vector::Metric::L2,
-        Querious::Vector::Metric::DotProduct,
+        Colonnade::Vector::Metric::Cosine,
+        Colonnade::Vector::Metric::L2,
+        Colonnade::Vector::Metric::DotProduct,
       ].each do |metric|
-        idx = Querious::Vector::HnswIndex.new(
+        idx = Colonnade::Vector::HnswIndex.new(
           metric: metric,
           m: 12,
           ef_construction: 80,
@@ -712,7 +712,7 @@ module VectorOracleValidator
         idx.save(io)
         bytes = io.to_slice.dup
         io.rewind
-        from_io = Querious::Vector::HnswIndex.load(io)
+        from_io = Colonnade::Vector::HnswIndex.load(io)
 
         assert_eq(from_io.metric, metric, "persist IO metric")
         assert_eq(from_io.size, idx.size, "persist IO size")
@@ -734,7 +734,7 @@ module VectorOracleValidator
         # 3b. Disk file round-trip
         path = File.join(tmp_dir, "hnsw_#{metric.to_s.downcase}.qhns")
         idx.save(path)
-        from_file = Querious::Vector::HnswIndex.load(path)
+        from_file = Colonnade::Vector::HnswIndex.load(path)
         queries.each_with_index do |q, qi|
           reloaded = from_file.search(q, 10)
           reloaded.each_with_index do |(id, dist), r|
@@ -747,8 +747,8 @@ module VectorOracleValidator
         # 3c. CRC32 corruption detection
         corrupted = bytes.dup
         corrupted[corrupted.size // 2] ^= 0x5A_u8
-        assert_raises(Querious::Vector::Error, "CRC32 tamper check #{metric}") do
-          Querious::Vector::HnswIndex.from_bytes(corrupted)
+        assert_raises(Colonnade::Vector::Error, "CRC32 tamper check #{metric}") do
+          Colonnade::Vector::HnswIndex.from_bytes(corrupted)
         end
       end
     ensure
@@ -765,8 +765,8 @@ module VectorOracleValidator
     vectors = make_clustered_dataset(500, 32, 10, seed: 8008_u64)
     queries = make_clustered_dataset(30, 32, 10, seed: 9009_u64)
 
-    hnsw = Querious::Vector::HnswIndex.new(
-      metric: Querious::Vector::Metric::Cosine,
+    hnsw = Colonnade::Vector::HnswIndex.new(
+      metric: Colonnade::Vector::Metric::Cosine,
       m: 12,
       ef_construction: 80,
       ef_search: 48,
@@ -879,8 +879,8 @@ module VectorOracleValidator
     puts "[5/5] Validating SQL Vector UDFs, VectorSearchTable, and zero MemoryPool leaks..."
     pool = Arrow::MemoryPool.new
     begin
-      env = Querious::RuntimeEnv.new(memory_pool: pool)
-      session = Querious::Session.new(env)
+      env = Colonnade::RuntimeEnv.new(memory_pool: pool)
+      session = Colonnade::Session.new(env)
       session.register_vector_functions
 
       rng = Random::PCG32.new(11111_u64)
@@ -899,7 +899,7 @@ module VectorOracleValidator
         Arrow::Field.new("emb", Arrow::DataType.list(Arrow::DataType.float32), nullable: true),
       ])
       ids_arr = Arrow::Int64Array.from_values(Array(Int64).new(n_rows, &.to_i64), pool: pool)
-      emb_arr = Querious::Vector.float32_list_array(raw_vecs, pool: pool)
+      emb_arr = Colonnade::Vector.float32_list_array(raw_vecs, pool: pool)
       batch = Arrow::RecordBatch.new(schema, [
         ids_arr.as(Arrow::ColumnArray),
         emb_arr.as(Arrow::ColumnArray),
@@ -970,8 +970,8 @@ module VectorOracleValidator
         end
 
         # 5b. VectorSearchTable + SQL JOIN against vec_docs
-        hnsw = Querious::Vector::HnswIndex.new(
-          metric: Querious::Vector::Metric::Cosine,
+        hnsw = Colonnade::Vector::HnswIndex.new(
+          metric: Colonnade::Vector::Metric::Cosine,
           m: 12,
           ef_construction: 64,
           ef_search: 48,
@@ -985,7 +985,7 @@ module VectorOracleValidator
         end
 
         expected_nn = hnsw.search(query_vec, 10)
-        nn_tbl = Querious::Vector::VectorSearchTable.new(
+        nn_tbl = Colonnade::Vector::VectorSearchTable.new(
           hnsw,
           query_vec,
           k: 10,
@@ -1037,7 +1037,7 @@ module VectorOracleValidator
     validate_concurrency
     validate_sql_and_memory_pool
     elapsed = (Time.instant - t0).total_seconds.round(3)
-    puts "PASS querious-vector interop validation (#{checks_passed} assertions in #{elapsed}s)"
+    puts "PASS colonnade-vector interop validation (#{checks_passed} assertions in #{elapsed}s)"
   end
 end
 

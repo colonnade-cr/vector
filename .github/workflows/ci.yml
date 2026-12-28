@@ -9,7 +9,7 @@ on:
 
 jobs:
   test:
-    uses: querious-cr/querious/.github/workflows/shard-ci.yml@main
+    uses: colonnade-cr/colonnade/.github/workflows/shard-ci.yml@main
     with:
       crystal_version: "1.22.3"
       run_external_validation: true

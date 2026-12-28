@@ -1,8 +1,8 @@
-require "querious-engine"
+require "colonnade-engine"
 require "hnsw"
 require "./distance"
 
-module Querious
+module Colonnade
   module Vector
     # Multi-layer HNSW approximate nearest-neighbor index delegated to `::Hnsw::Index`.
     alias HnswIndex = ::Hnsw::Index
@@ -14,11 +14,11 @@ module Querious
     # Default schema: `(doc_id: Int64, distance: Float64[, meta_col: Utf8View?, ...])`.
     #
     # ```
-    # table = Querious::Vector::VectorSearchTable.new(
+    # table = Colonnade::Vector::VectorSearchTable.new(
     #   index,
     #   [1.0_f32, 0.0_f32, 0.0_f32],
     #   k: 10,
-    #   metadata: {"title" => {1_i64 => "Intro to Querious"}},
+    #   metadata: {"title" => {1_i64 => "Intro to Colonnade"}},
     # )
     # session.register_table("nearest", table)
     # ```
