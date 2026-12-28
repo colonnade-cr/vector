@@ -1,28 +1,28 @@
-require "querious-engine"
+require "colonnade-engine"
 require "vector-distance"
 require "hnsw"
 require "ivf"
-require "./querious/vector/distance"
-require "./querious/vector/hnsw"
-require "./querious/vector/indexes"
-require "./querious/vector/vector_functions"
+require "./colonnade/vector/distance"
+require "./colonnade/vector/hnsw"
+require "./colonnade/vector/indexes"
+require "./colonnade/vector/vector_functions"
 
-module Querious
+module Colonnade
   # Vector similarity kernels, quantization utilities, pure-Crystal ANN indexes
   # (`HnswIndex`, `FlatIndex`, `ScalarQuantizedIndex`/`Sq8Index`, `IvfFlatIndex`,
   # `IvfPqIndex`), SQL-queryable `VectorSearchTable`, and vectorized SQL UDFs.
   #
   # ```
-  # require "querious-vector"
+  # require "colonnade-vector"
   #
-  # index = Querious::Vector::HnswIndex.new(metric: Querious::Vector::Metric::Cosine)
+  # index = Colonnade::Vector::HnswIndex.new(metric: Colonnade::Vector::Metric::Cosine)
   # index.add(1_i64, [1.0_f32, 0.0_f32, 0.0_f32])
   # index.add(2_i64, [0.9_f32, 0.1_f32, 0.0_f32])
   # hits = index.search([1.0_f32, 0.05_f32, 0.0_f32], k: 2)
   #
-  # session = Querious::Session.new
+  # session = Colonnade::Session.new
   # session.register_vector_functions
-  # session.register_table("nearest", Querious::Vector::VectorSearchTable.new(index, [1.0_f32, 0.0_f32, 0.0_f32], k: 2))
+  # session.register_table("nearest", Colonnade::Vector::VectorSearchTable.new(index, [1.0_f32, 0.0_f32, 0.0_f32], k: 2))
   # ```
   module Vector
   end
@@ -34,7 +34,7 @@ module Querious
     # `vector_norm`, and `vector_dims`).
     #
     # ```
-    # session = Querious::Session.new
+    # session = Colonnade::Session.new
     # session.register_vector_functions
     # batches = session.collect(session.sql("SELECT cosine_distance('[1, 0]', '[0, 1]')"))
     # batches.each(&.release)

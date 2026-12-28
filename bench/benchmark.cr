@@ -1,5 +1,5 @@
 require "json"
-require "../src/querious-vector"
+require "../src/colonnade-vector"
 
 struct BenchResult
   include JSON::Serializable
@@ -123,10 +123,10 @@ vectors = make_clustered_vectors(num_vecs, dims, clusters: 24, seed: 101_u64)
 queries = make_clustered_vectors(500, dims, clusters: 24, seed: 999_u64)
 
 # --- 1. hnsw_insert_2k_128d ---
-shared_index : Querious::Vector::HnswIndex? = nil
+shared_index : Colonnade::Vector::HnswIndex? = nil
 results << run_bench("hnsw_insert_2k_128d", num_vecs.to_i64, "vecs/s", warmup: 2, iterations: 7) do
-  index = Querious::Vector::HnswIndex.new(
-    metric: Querious::Vector::Metric::Cosine,
+  index = Colonnade::Vector::HnswIndex.new(
+    metric: Colonnade::Vector::Metric::Cosine,
     m: 8,
     ef_construction: 32,
     ef_search: 32,
@@ -154,4 +154,4 @@ results << run_bench("hnsw_knn_search_500", 500_i64, "queries/s", warmup: 2, ite
 end
 
 raise "Unexpected sink" if sink == -1_i64
-emit_report(BenchReport.new("querious-vector", results), json_mode)
+emit_report(BenchReport.new("colonnade-vector", results), json_mode)

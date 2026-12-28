@@ -1,7 +1,7 @@
-require "querious-engine"
+require "colonnade-engine"
 require "vector-distance"
 
-module Querious
+module Colonnade
   module Vector
     # Base error class for vector distance and quantization operations, delegated to `::VectorDistance::Error`.
     alias Error = ::VectorDistance::Error
@@ -79,7 +79,7 @@ module Querious
     # Computes the inner (dot) product of vectors `a` and `b`.
     #
     # ```
-    # Querious::Vector.dot_product([1.0_f32, 2.0_f32], [3.0_f32, 4.0_f32]) # => 11.0
+    # Colonnade::Vector.dot_product([1.0_f32, 2.0_f32], [3.0_f32, 4.0_f32]) # => 11.0
     # ```
     def self.dot_product(a, b) : Float64
       ::VectorDistance.dot_product(a, b)
@@ -98,7 +98,7 @@ module Querious
     # Computes the Euclidean (L2) distance between vectors `a` and `b`.
     #
     # ```
-    # Querious::Vector.l2_distance([0.0_f32, 0.0_f32], [3.0_f32, 4.0_f32]) # => 5.0
+    # Colonnade::Vector.l2_distance([0.0_f32, 0.0_f32], [3.0_f32, 4.0_f32]) # => 5.0
     # ```
     def self.l2_distance(a, b) : Float64
       ::VectorDistance.l2_distance(a, b)
@@ -117,7 +117,7 @@ module Querious
     # Computes the cosine distance (`1.0 - cosine_similarity`) between vectors `a` and `b`.
     #
     # ```
-    # Querious::Vector.cosine_distance([1.0_f32, 0.0_f32], [0.0_f32, 1.0_f32]) # => 1.0
+    # Colonnade::Vector.cosine_distance([1.0_f32, 0.0_f32], [0.0_f32, 1.0_f32]) # => 1.0
     # ```
     def self.cosine_distance(a, b) : Float64
       ::VectorDistance.cosine_distance(a, b)
@@ -131,7 +131,7 @@ module Querious
     # Returns a unit-length `Float32` copy of vector `a` (or a zero vector if its norm is zero).
     #
     # ```
-    # Querious::Vector.normalize([3.0_f32, 4.0_f32]) # => [0.6_f32, 0.8_f32]
+    # Colonnade::Vector.normalize([3.0_f32, 4.0_f32]) # => [0.6_f32, 0.8_f32]
     # ```
     def self.normalize(a) : Array(Float32)
       ::VectorDistance.normalize(a)
