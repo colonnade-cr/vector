@@ -1,5 +1,5 @@
 require "spec"
-require "../src/colonnade-vector"
+require "../src/queryflow-vector"
 
 def with_checked_pool(limit_bytes : Int64? = nil, &block : Arrow::MemoryPool ->)
   pool = Arrow::MemoryPool.new(limit_bytes: limit_bytes)
