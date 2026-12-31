@@ -1,7 +1,7 @@
-require "colonnade-engine"
+require "queryflow-engine"
 require "./distance"
 
-module Colonnade
+module QueryFlow
   module Vector
     # Registers all vectorized SQL embedding & similarity functions on `session`:
     # - `cosine_distance(vec_a, vec_b)` -> `Float64`
@@ -19,8 +19,8 @@ module Colonnade
     # `Arrow::ConstantArray` literals.
     #
     # ```
-    # session = Colonnade::Session.new
-    # Colonnade::Vector.register_all(session)
+    # session = QueryFlow::Session.new
+    # QueryFlow::Vector.register_all(session)
     # batches = session.collect(session.sql("SELECT l2_distance('[0, 0]', '[3, 4]')"))
     # batches.each(&.release)
     # ```
